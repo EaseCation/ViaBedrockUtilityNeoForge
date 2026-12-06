@@ -107,4 +107,29 @@ public class TextureProcessorTest {
             } finally {TextureProcessor.clear();}
         }
     }
+
+    @Test void processDoesNotEagerlyDecodeAlphaOnRenderThread() throws Exception {
+        var client=org.mockito.Mockito.mock(net.minecraft.client.Minecraft.class);
+        var textures=org.mockito.Mockito.mock(net.minecraft.client.renderer.texture.TextureManager.class);
+        org.mockito.Mockito.when(client.getTextureManager()).thenReturn(textures);
+        var owner=org.mockito.Mockito.mock(net.easecation.bedrockmotion.pack.PackManager.class);
+        var content=new net.easecation.bedrockmotion.pack.content.Content();
+        String path="textures/lazy_unread_"+java.util.UUID.randomUUID()+".png";
+        var image=new java.awt.image.BufferedImage(1,1,java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        image.setRGB(0,0,0x40123456);
+        var bytes=new java.io.ByteArrayOutputStream();javax.imageio.ImageIO.write(image,"png",bytes);content.put(path,bytes.toByteArray());
+        try(var mc=org.mockito.Mockito.mockStatic(net.minecraft.client.Minecraft.class)) {
+            mc.when(net.minecraft.client.Minecraft::getInstance).thenReturn(client);
+            try {
+                TextureProcessor.process(java.util.List.of(content),owner);
+                var entry=TextureProcessor.alphaEntryForTest(path);
+                org.junit.jupiter.api.Assertions.assertNotNull(entry);
+                org.junit.jupiter.api.Assertions.assertFalse(entry.isResolved());
+                var resolved=TextureProcessor.resolveAlpha(owner,content,path);
+                org.junit.jupiter.api.Assertions.assertNotNull(resolved);
+                org.junit.jupiter.api.Assertions.assertTrue(entry.isResolved());
+                org.junit.jupiter.api.Assertions.assertArrayEquals(new byte[]{0x40},resolved.alpha());
+            } finally {TextureProcessor.clear();}
+        }
+    }
 }

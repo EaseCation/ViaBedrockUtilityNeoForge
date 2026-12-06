@@ -22,11 +22,65 @@ public class TextureProcessor {
 
     // Published Content payload arrays are immutable. Weak identities avoid extending pack/byte
     // lifetimes merely to reuse alpha, while Content.put with replacement bytes invalidates a hit.
-    record AlphaEntry(WeakReference<Content> source, String path, WeakReference<byte[]> bytes,
-                      GeometryUtil.TextureAlpha alpha) {
+    // Alpha is decoded lazily on first resolveAlpha() access instead of eagerly decoding thousands
+    // of PNGs on the Render thread during resource pack reload.
+    static final class AlphaEntry {
+        private final WeakReference<Content> source;
+        private final String path;
+        private final WeakReference<byte[]> bytes;
+        private final WeakReference<Content.LazyImage> lazyImage;
+        private volatile GeometryUtil.TextureAlpha resolvedAlpha;
+        private volatile boolean alphaResolved;
+
         AlphaEntry(Content source, String path, byte[] bytes, GeometryUtil.TextureAlpha alpha) {
-            this(new WeakReference<>(source), path, new WeakReference<>(bytes), alpha);
+            this.source = new WeakReference<>(source);
+            this.path = path;
+            this.bytes = new WeakReference<>(bytes);
+            this.lazyImage = null;
+            this.resolvedAlpha = alpha;
+            this.alphaResolved = true;
         }
+
+        AlphaEntry(Content source, String path, byte[] bytes, Content.LazyImage lazyImage) {
+            this.source = new WeakReference<>(source);
+            this.path = path;
+            this.bytes = new WeakReference<>(bytes);
+            this.lazyImage = new WeakReference<>(lazyImage);
+            this.resolvedAlpha = null;
+            this.alphaResolved = false;
+        }
+
+        WeakReference<Content> source() { return source; }
+        String path() { return path; }
+        boolean isResolved() { return alphaResolved; }
+
+        GeometryUtil.TextureAlpha alpha() {
+            if (alphaResolved) {
+                return resolvedAlpha;
+            }
+            synchronized (this) {
+                if (alphaResolved) {
+                    return resolvedAlpha;
+                }
+                GeometryUtil.TextureAlpha computed = null;
+                final Content.LazyImage img = lazyImage != null ? lazyImage.get() : null;
+                if (img != null) {
+                    computed = GeometryUtil.TextureAlpha.from(img.getImage());
+                } else {
+                    final Content current = source.get();
+                    if (current != null && stillMatches()) {
+                        final Content.LazyImage fallback = current.getShortnameImage(path);
+                        if (fallback != null) {
+                            computed = GeometryUtil.TextureAlpha.from(fallback.getImage());
+                        }
+                    }
+                }
+                resolvedAlpha = computed;
+                alphaResolved = true;
+                return computed;
+            }
+        }
+
         boolean stillMatches() {
             final Content current = source.get();
             final byte[] expected = bytes.get();
@@ -100,8 +154,7 @@ public class TextureProcessor {
                     client.getTextureManager().register(identifier, texture);
                     nextGeneration.put(identifier, texture);
                     final String sourcePath = content.getFullPath(path, "png", "jpg");
-                    nextGenerationAlphas.put(identifier, new AlphaEntry(content, sourcePath, content.get(sourcePath),
-                            GeometryUtil.TextureAlpha.from(image.getImage())));
+                    nextGenerationAlphas.put(identifier, new AlphaEntry(content, sourcePath, content.get(sourcePath), image));
                     registered++;
                 } catch (final RuntimeException e) {
                     if (texture != null) {
@@ -168,6 +221,8 @@ public class TextureProcessor {
     }
 
     /** Returns the CPU-side alpha snapshot for a registered Bedrock texture, when available. */
+    static AlphaEntry alphaEntryForTest(final String rawPath) { return registeredAlphas.entries().get(normalizeTextureIdentifier(rawPath)); }
+
     public static GeometryUtil.TextureAlpha resolveAlpha(final String rawPath) {
         try {
             final AlphaEntry entry = registeredAlphas.entries().get(normalizeTextureIdentifier(rawPath));
