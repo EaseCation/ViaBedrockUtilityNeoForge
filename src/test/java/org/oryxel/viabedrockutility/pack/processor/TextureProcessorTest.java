@@ -132,4 +132,31 @@ public class TextureProcessorTest {
             } finally {TextureProcessor.clear();}
         }
     }
+
+    @Test void lazyAlphaSurvivesTemporaryBaseContentCollection() throws Exception {
+        var client=org.mockito.Mockito.mock(net.minecraft.client.Minecraft.class);
+        var textures=org.mockito.Mockito.mock(net.minecraft.client.renderer.texture.TextureManager.class);
+        org.mockito.Mockito.when(client.getTextureManager()).thenReturn(textures);
+        var owner=org.mockito.Mockito.mock(net.easecation.bedrockmotion.pack.PackManager.class);
+        var vanillaBase=new net.easecation.bedrockmotion.pack.content.Content();
+        String path="textures/items/lazy_vanilla_"+java.util.UUID.randomUUID()+".png";
+        var image=new java.awt.image.BufferedImage(1,1,java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        image.setRGB(0,0,0x40123456);
+        var bytes=new java.io.ByteArrayOutputStream();javax.imageio.ImageIO.write(image,"png",bytes);vanillaBase.put(path,bytes.toByteArray());
+        try(var mc=org.mockito.Mockito.mockStatic(net.minecraft.client.Minecraft.class)) {
+            mc.when(net.minecraft.client.Minecraft::getInstance).thenReturn(client);
+            try {
+                TextureProcessor.process(java.util.List.of(vanillaBase),owner);
+                var entry=TextureProcessor.alphaEntryForTest(path);
+                org.junit.jupiter.api.Assertions.assertNotNull(entry);
+                org.junit.jupiter.api.Assertions.assertFalse(entry.isResolved());
+                // Simulate GC collecting the temporary vanilla.mcpack Content that is not retained by PackManager.
+                entry.source().clear();
+                var resolved=TextureProcessor.resolveAlpha(owner,path);
+                org.junit.jupiter.api.Assertions.assertNotNull(resolved);
+                org.junit.jupiter.api.Assertions.assertTrue(entry.isResolved());
+                org.junit.jupiter.api.Assertions.assertArrayEquals(new byte[]{0x40},resolved.alpha());
+            } finally {TextureProcessor.clear();}
+        }
+    }
 }
