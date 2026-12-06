@@ -7,6 +7,10 @@ import net.minecraft.resources.ResourceLocation;
 import org.oryxel.viabedrockutility.neoforge.ViaBedrockUtilityNeoForge;
 import org.oryxel.viabedrockutility.util.GeometryUtil;
 
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.lang.ref.WeakReference;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -22,11 +26,68 @@ public class TextureProcessor {
 
     // Published Content payload arrays are immutable. Weak identities avoid extending pack/byte
     // lifetimes merely to reuse alpha, while Content.put with replacement bytes invalidates a hit.
-    record AlphaEntry(WeakReference<Content> source, String path, WeakReference<byte[]> bytes,
-                      GeometryUtil.TextureAlpha alpha) {
+    // Alpha is decoded lazily on first resolveAlpha() access instead of eagerly decoding thousands
+    // of PNGs on the Render thread during resource pack reload. Until decoded (or until this
+    // snapshot is replaced/cleared), the entry retains the encoded PNG bytes so vanilla base-layer
+    // textures whose temporary Content is not held by PackManager remain decodable across GC.
+    static final class AlphaEntry {
+        private final WeakReference<Content> source;
+        private final String path;
+        private final WeakReference<byte[]> bytes;
+        private byte[] pendingPngBytes;
+        private volatile GeometryUtil.TextureAlpha resolvedAlpha;
+        private volatile boolean alphaResolved;
+
         AlphaEntry(Content source, String path, byte[] bytes, GeometryUtil.TextureAlpha alpha) {
-            this(new WeakReference<>(source), path, new WeakReference<>(bytes), alpha);
+            this.source = new WeakReference<>(source);
+            this.path = path;
+            this.bytes = new WeakReference<>(bytes);
+            this.pendingPngBytes = null;
+            this.resolvedAlpha = alpha;
+            this.alphaResolved = true;
         }
+
+        AlphaEntry(Content source, String path, byte[] bytes, byte[] pngBytes) {
+            this.source = new WeakReference<>(source);
+            this.path = path;
+            this.bytes = new WeakReference<>(bytes);
+            this.pendingPngBytes = pngBytes;
+            this.resolvedAlpha = null;
+            this.alphaResolved = false;
+        }
+
+        WeakReference<Content> source() { return source; }
+        String path() { return path; }
+        boolean isResolved() { return alphaResolved; }
+
+        GeometryUtil.TextureAlpha alpha() {
+            if (alphaResolved) {
+                return resolvedAlpha;
+            }
+            synchronized (this) {
+                if (alphaResolved) {
+                    return resolvedAlpha;
+                }
+                GeometryUtil.TextureAlpha computed = null;
+                final byte[] encoded = pendingPngBytes;
+                if (encoded != null) {
+                    try {
+                        final BufferedImage decoded = ImageIO.read(new ByteArrayInputStream(encoded));
+                        if (decoded != null) {
+                            computed = GeometryUtil.TextureAlpha.from(decoded);
+                        }
+                    } catch (final IOException | RuntimeException e) {
+                        ViaBedrockUtilityNeoForge.LOGGER.warn(
+                                "[ResourcePack:Texture] Unable to decode alpha for texture {}", path, e);
+                    }
+                }
+                pendingPngBytes = null;
+                resolvedAlpha = computed;
+                alphaResolved = true;
+                return computed;
+            }
+        }
+
         boolean stillMatches() {
             final Content current = source.get();
             final byte[] expected = bytes.get();
@@ -89,8 +150,9 @@ public class TextureProcessor {
                 try {
                     final ResourceLocation identifier = normalizeTextureIdentifier(path);
                     final LazyBedrockTexture previous = REGISTERED_TEXTURES.get(identifier);
+                    final byte[] pngBytes = image.getPngBytes();
                     texture = new LazyBedrockTexture(
-                            () -> identifier.toString(), image.getPngBytes(), failure ->
+                            () -> identifier.toString(), pngBytes, failure ->
                             ViaBedrockUtilityNeoForge.LOGGER.warn(
                                     "[ResourcePack:Texture] Unable to decode texture {}", path, failure));
                     if (previous != null && previous.isLoaded()) {
@@ -100,8 +162,7 @@ public class TextureProcessor {
                     client.getTextureManager().register(identifier, texture);
                     nextGeneration.put(identifier, texture);
                     final String sourcePath = content.getFullPath(path, "png", "jpg");
-                    nextGenerationAlphas.put(identifier, new AlphaEntry(content, sourcePath, content.get(sourcePath),
-                            GeometryUtil.TextureAlpha.from(image.getImage())));
+                    nextGenerationAlphas.put(identifier, new AlphaEntry(content, sourcePath, content.get(sourcePath), pngBytes));
                     registered++;
                 } catch (final RuntimeException e) {
                     if (texture != null) {
@@ -168,6 +229,8 @@ public class TextureProcessor {
     }
 
     /** Returns the CPU-side alpha snapshot for a registered Bedrock texture, when available. */
+    static AlphaEntry alphaEntryForTest(final String rawPath) { return registeredAlphas.entries().get(normalizeTextureIdentifier(rawPath)); }
+
     public static GeometryUtil.TextureAlpha resolveAlpha(final String rawPath) {
         try {
             final AlphaEntry entry = registeredAlphas.entries().get(normalizeTextureIdentifier(rawPath));
