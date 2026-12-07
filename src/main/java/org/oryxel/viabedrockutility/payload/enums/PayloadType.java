@@ -12,5 +12,6 @@ public enum PayloadType {
     INPUT_LOCKS,
     CUSTOM_ENTITY_MOTION,
     INPUT_LOCKS_V2,
-    INPUT_LOCKS_V3
+    INPUT_LOCKS_V3,
+    CUSTOM_SEAT_OFFSET
 }

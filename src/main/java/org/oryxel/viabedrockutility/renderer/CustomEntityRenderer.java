@@ -21,6 +21,7 @@ import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import com.mojang.math.Axis;
@@ -34,6 +35,7 @@ import org.oryxel.viabedrockutility.config.LodConfig;
 import org.oryxel.viabedrockutility.entity.BedrockEntityMotion;
 import org.oryxel.viabedrockutility.entity.CustomEntityTicker;
 import org.oryxel.viabedrockutility.entity.CustomEntityHurtTracker;
+import org.oryxel.viabedrockutility.entity.CustomSeatOffsetTracker;
 import org.oryxel.viabedrockutility.enums.bedrock.ActorFlags;
 import org.oryxel.viabedrockutility.neoforge.ViaBedrockUtilityNeoForge;
 import org.oryxel.viabedrockutility.material.data.Material;
@@ -612,45 +614,65 @@ public class CustomEntityRenderer<T extends Entity> extends EntityRenderer<T, Cu
                 hurtTracker.currentTick(entity.level()));
         // Update entity position for particle spawning
         this.ticker.setEntityPosition(new org.joml.Vector3f((float) entity.getX(), (float) entity.getY(), (float) entity.getZ()));
-        float serverYaw = entity.getYRot(tickDelta);
-        float serverPitch = entity.getXRot(tickDelta);
-        // Initialize on first frame
-        if (!this.rotationInitialized) {
-            this.smoothedHeadYaw = serverYaw;
-            this.smoothedHeadPitch = serverPitch;
-            this.simulatedBodyYaw = serverYaw;
-            this.lastSignificantHeadYaw = serverYaw;
+        final CustomSeatOffsetTracker.SeatOffset seatOffset = ViaBedrockUtility.getInstance().getPayloadHandler()
+                .getCustomSeatOffsetTracker().get(entity.getUUID());
+        final Entity vehicle = entity.getVehicle();
+        if (seatOffset != null && seatOffset.lockRotation() && vehicle != null) {
+            // Locked passenger follows carrier body yaw directly with zero 500ms simulatedBodyYaw delay.
+            final float vehicleYaw = (vehicle instanceof LivingEntity living)
+                    ? Mth.rotLerp(tickDelta, living.yBodyRotO, living.yBodyRot)
+                    : vehicle.getYRot(tickDelta);
+            final float lockedYaw = CustomSeatOffsetTracker.resolveLockedYaw(vehicleYaw, seatOffset);
+            this.smoothedHeadYaw = lockedYaw;
+            this.smoothedHeadPitch = 0.0F;
+            this.simulatedBodyYaw = lockedYaw;
+            this.lastSignificantHeadYaw = lockedYaw;
             this.headStableStartMs = System.currentTimeMillis();
             this.rotationInitialized = true;
-        }
-
-        // --- Head smoothing: fast interpolation towards server values ---
-        this.smoothedHeadYaw += Mth.wrapDegrees(serverYaw - this.smoothedHeadYaw) * 0.5F;
-        this.smoothedHeadPitch += (serverPitch - this.smoothedHeadPitch) * 0.5F;
-
-        // --- Body delay mechanism (based on vanilla BodyControl) ---
-        // Max allowed head-body angle (vanilla: getMaxHeadRotation() = 75 for most mobs)
-        float maxHeadRot = 50.0F;
-        long now = System.currentTimeMillis();
-
-        if (Math.abs(Mth.wrapDegrees(this.smoothedHeadYaw - this.lastSignificantHeadYaw)) > 15.0F) {
-            // Head moved significantly: restart delay, clamp body within range
-            this.lastSignificantHeadYaw = this.smoothedHeadYaw;
-            this.headStableStartMs = now;
-            this.simulatedBodyYaw = Mth.rotateIfNecessary(this.simulatedBodyYaw, this.smoothedHeadYaw, maxHeadRot);
+            state.yaw = lockedYaw;
+            state.bodyYaw = lockedYaw;
+            state.bodyPitch = 0.0F;
         } else {
-            long elapsedMs = now - this.headStableStartMs;
-            if (elapsedMs > 500) {
-                // After 0.5s delay: gradually reduce allowed body-head angle over 0.5s
-                float progress = Mth.clamp((elapsedMs - 500) / 500.0F, 0.0F, 1.0F);
-                float maxAngle = maxHeadRot * (1.0F - progress);
-                this.simulatedBodyYaw = Mth.rotateIfNecessary(this.simulatedBodyYaw, this.smoothedHeadYaw, maxAngle);
+            float serverYaw = entity.getYRot(tickDelta);
+            float serverPitch = entity.getXRot(tickDelta);
+            // Initialize on first frame
+            if (!this.rotationInitialized) {
+                this.smoothedHeadYaw = serverYaw;
+                this.smoothedHeadPitch = serverPitch;
+                this.simulatedBodyYaw = serverYaw;
+                this.lastSignificantHeadYaw = serverYaw;
+                this.headStableStartMs = System.currentTimeMillis();
+                this.rotationInitialized = true;
             }
-        }
 
-        state.yaw = this.smoothedHeadYaw;
-        state.bodyYaw = this.simulatedBodyYaw;
-        state.bodyPitch = this.smoothedHeadPitch;
+            // --- Head smoothing: fast interpolation towards server values ---
+            this.smoothedHeadYaw += Mth.wrapDegrees(serverYaw - this.smoothedHeadYaw) * 0.5F;
+            this.smoothedHeadPitch += (serverPitch - this.smoothedHeadPitch) * 0.5F;
+
+            // --- Body delay mechanism (based on vanilla BodyControl) ---
+            // Max allowed head-body angle (vanilla: getMaxHeadRotation() = 75 for most mobs)
+            float maxHeadRot = 50.0F;
+            long now = System.currentTimeMillis();
+
+            if (Math.abs(Mth.wrapDegrees(this.smoothedHeadYaw - this.lastSignificantHeadYaw)) > 15.0F) {
+                // Head moved significantly: restart delay, clamp body within range
+                this.lastSignificantHeadYaw = this.smoothedHeadYaw;
+                this.headStableStartMs = now;
+                this.simulatedBodyYaw = Mth.rotateIfNecessary(this.simulatedBodyYaw, this.smoothedHeadYaw, maxHeadRot);
+            } else {
+                long elapsedMs = now - this.headStableStartMs;
+                if (elapsedMs > 500) {
+                    // After 0.5s delay: gradually reduce allowed body-head angle over 0.5s
+                    float progress = Mth.clamp((elapsedMs - 500) / 500.0F, 0.0F, 1.0F);
+                    float maxAngle = maxHeadRot * (1.0F - progress);
+                    this.simulatedBodyYaw = Mth.rotateIfNecessary(this.simulatedBodyYaw, this.smoothedHeadYaw, maxAngle);
+                }
+            }
+
+            state.yaw = this.smoothedHeadYaw;
+            state.bodyYaw = this.simulatedBodyYaw;
+            state.bodyPitch = this.smoothedHeadPitch;
+        }
 
         // target_x_rotation = head pitch (body pitch ≈ 0 for standing entities)
         // target_y_rotation = head yaw - body yaw (from body delay mechanism)
