@@ -1,5 +1,6 @@
 package org.oryxel.viabedrockutility.entity;
 
+import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
 import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
 
@@ -43,5 +44,28 @@ class CustomSeatOffsetMathUtilityTest {
             assertEquals(-4.5, pos.z, 1e-6);
             assertEquals(yaw, CustomSeatOffsetTracker.resolveLockedYaw(yaw, overhead), 1e-6F);
         }
+    }
+
+    @Test
+    void lockedLivingRenderStateOverridesSolvedBodyYawAndZeroesRelativeHeadYaw() {
+        final LivingEntityRenderState state = new LivingEntityRenderState();
+        // Simulate LivingEntityRenderer.solveBodyRot clamping a 90° locked passenger to body=22°, headDelta=68°.
+        state.bodyRot = 22.0F;
+        state.yRot = 68.0F;
+
+        final CustomSeatOffsetTracker.SeatOffset locked = new CustomSeatOffsetTracker.SeatOffset(
+                0.0F, 2.10F, 0.0F, true, 90.0F);
+        CustomSeatOffsetTracker.applyLockedYawToLivingRenderState(state, 0.0F, locked);
+        assertEquals(90.0F, state.bodyRot, 1e-4F);
+        assertEquals(0.0F, state.yRot, 1e-4F);
+
+        // Unlocked seat must leave vanilla render state untouched.
+        state.bodyRot = 22.0F;
+        state.yRot = 68.0F;
+        final CustomSeatOffsetTracker.SeatOffset unlocked = new CustomSeatOffsetTracker.SeatOffset(
+                0.0F, 2.10F, 0.0F, false, 90.0F);
+        CustomSeatOffsetTracker.applyLockedYawToLivingRenderState(state, 0.0F, unlocked);
+        assertEquals(22.0F, state.bodyRot, 1e-4F);
+        assertEquals(68.0F, state.yRot, 1e-4F);
     }
 }

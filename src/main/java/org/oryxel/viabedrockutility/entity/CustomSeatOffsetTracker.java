@@ -1,5 +1,6 @@
 package org.oryxel.viabedrockutility.entity;
 
+import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
@@ -79,5 +80,19 @@ public final class CustomSeatOffsetTracker {
 
     public static float resolveLockedYaw(float vehicleYawDegrees, SeatOffset seat) {
         return vehicleYawDegrees + seat.rotationOffsetDegrees();
+    }
+
+    /**
+     * 将锁定偏航直接写入 LivingEntityRenderState，避免原版 LivingEntityRenderer.solveBodyRot
+     * 对骑乘玩家/生物执行 ±85° 限制并覆盖服务端要求的固定朝向。
+     */
+    public static void applyLockedYawToLivingRenderState(LivingEntityRenderState state,
+                                                         float vehicleYawDegrees,
+                                                         SeatOffset seat) {
+        if (state == null || seat == null || !seat.lockRotation()) {
+            return;
+        }
+        state.bodyRot = resolveLockedYaw(vehicleYawDegrees, seat);
+        state.yRot = 0.0F;
     }
 }

@@ -57,6 +57,9 @@ public class EntityMixin {
             final float lockedYaw = CustomSeatOffsetTracker.resolveLockedYaw(vehicleYaw, seat);
             passenger.setYRot(lockedYaw);
             passenger.setYHeadRot(lockedYaw);
+            if (passenger instanceof LivingEntity livingPassenger) {
+                livingPassenger.setYBodyRot(lockedYaw);
+            }
         }
         ci.cancel();
     }
