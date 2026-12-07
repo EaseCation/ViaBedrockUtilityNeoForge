@@ -20,6 +20,7 @@ import org.cube.converter.model.impl.bedrock.BedrockGeometryModel;
 import org.oryxel.viabedrockutility.ViaBedrockUtility;
 import org.oryxel.viabedrockutility.entity.CustomEntityTicker;
 import org.oryxel.viabedrockutility.entity.CustomEntityHurtTracker;
+import org.oryxel.viabedrockutility.entity.CustomSeatOffsetTracker;
 import org.oryxel.viabedrockutility.neoforge.ViaBedrockUtilityNeoForge;
 import org.oryxel.viabedrockutility.mixin.impl.accessor.PlayerSkinFieldAccessor;
 import net.easecation.bedrockmotion.pack.PackManager;
@@ -27,6 +28,7 @@ import org.oryxel.viabedrockutility.payload.handler.CustomEntityPayloadHandler;
 import org.oryxel.viabedrockutility.payload.impl.entity.AnimatePayload;
 import org.oryxel.viabedrockutility.payload.impl.entity.ModelRequestPayload;
 import org.oryxel.viabedrockutility.payload.impl.entity.CustomEntityMotionPayload;
+import org.oryxel.viabedrockutility.payload.impl.entity.CustomSeatOffsetPayload;
 import org.oryxel.viabedrockutility.payload.impl.skin.BaseSkinPayload;
 import org.oryxel.viabedrockutility.payload.impl.skin.CapeDataPayload;
 import org.oryxel.viabedrockutility.payload.impl.skin.SkinAnimationDataPayload;
@@ -67,6 +69,7 @@ public class PayloadHandler {
     private int inputLockFlags;
     protected final Map<UUID, CustomEntityTicker> cachedCustomEntities = new ConcurrentHashMap<>();
     private final CustomEntityHurtTracker customEntityHurtTracker = new CustomEntityHurtTracker();
+    private final CustomSeatOffsetTracker customSeatOffsetTracker = new CustomSeatOffsetTracker();
     protected final Map<UUID, EntityRenderer<?, ?>> cachedPlayerRenderers = new ConcurrentHashMap<>();
     protected final Map<UUID, ResourceLocation> cachedPlayerCapes = new ConcurrentHashMap<>();
     protected final Map<UUID, SkinInfo> cachedSkinInfo = new ConcurrentHashMap<>();
@@ -133,6 +136,7 @@ public class PayloadHandler {
     /** World-owned custom models must not survive a world replacement; player skin caches may. */
     public void clearCustomEntityModels() {
         customEntityHurtTracker.clearAll();
+        customSeatOffsetTracker.clearAll();
         cachedCustomEntities.values().forEach(ticker ->
                 ticker.getRenderer().invalidateFrozenMeshes("world_reset"));
         cachedCustomEntities.clear();
@@ -175,8 +179,35 @@ public class PayloadHandler {
         }
     }
 
+    public void handleCustomSeatOffset(CustomSeatOffsetPayload payload) {
+        if (payload.getAction() == CustomSeatOffsetPayload.ACTION_CLEAR) {
+            customSeatOffsetTracker.clear(payload.getPassengerUuid());
+            return;
+        }
+        if (payload.getAction() != CustomSeatOffsetPayload.ACTION_SET) {
+            return;
+        }
+        customSeatOffsetTracker.set(payload.getPassengerUuid(), new CustomSeatOffsetTracker.SeatOffset(
+                payload.getOffsetX(), payload.getOffsetY(), payload.getOffsetZ(),
+                payload.isLockRotation(), payload.getRotationOffsetDegrees()));
+        final Minecraft client = Minecraft.getInstance();
+        if (client != null && client.level != null) {
+            for (Entity candidate : client.level.entitiesForRendering()) {
+                if (candidate.getUUID().equals(payload.getPassengerUuid()) && !candidate.isRemoved()) {
+                    final Entity vehicle = candidate.getVehicle();
+                    if (vehicle != null) {
+                        vehicle.positionRider(candidate);
+                        candidate.setOldPosAndRot();
+                    }
+                    break;
+                }
+            }
+        }
+    }
+
     public void removeCustomEntity(UUID uuid) {
         customEntityHurtTracker.clear(uuid);
+        customSeatOffsetTracker.clear(uuid);
         playerVisualStates.remove(uuid);
         final CustomEntityTicker ticker = cachedCustomEntities.remove(uuid);
         if (ticker != null) {
@@ -207,6 +238,11 @@ public class PayloadHandler {
         var attributionProfiler = net.minecraft.util.profiling.Profiler.get();
         attributionProfiler.push("ec:viabedrockutility/payload/apply");
         try {
+        // 挂载偏移不依赖资源包加载，立即生效并重定位已在骑乘中的乘客。
+        if (payload instanceof CustomSeatOffsetPayload seatOffset) {
+            handleCustomSeatOffset(seatOffset);
+            return;
+        }
         // 能力确认与瞬移不依赖资源包加载，不能排队后重放过时的位置。
         if (payload instanceof CustomEntityMotionPayload motion) {
             if (motion.getAction() == CustomEntityMotionPayload.ENABLE) {

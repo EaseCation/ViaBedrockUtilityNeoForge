@@ -224,6 +224,37 @@ public class BasePayload implements CustomPacketPayload {
                 return new InputLocksV3Payload(flags, immobile == 1);
             }
 
+            case CUSTOM_SEAT_OFFSET -> {
+                if (buf.readableBytes() < 1) {
+                    throw new DecoderException("Missing custom seat offset action");
+                }
+                final int action = buf.readUnsignedByte();
+                if (action == CustomSeatOffsetPayload.ACTION_CLEAR) {
+                    if (buf.readableBytes() != CustomSeatOffsetPayload.CLEAR_BYTES) {
+                        throw new DecoderException("Invalid custom seat offset clear payload length: " + buf.readableBytes());
+                    }
+                    return CustomSeatOffsetPayload.clear(buf.readUUID());
+                }
+                if (action == CustomSeatOffsetPayload.ACTION_SET) {
+                    if (buf.readableBytes() != CustomSeatOffsetPayload.SET_BYTES) {
+                        throw new DecoderException("Invalid custom seat offset set payload length: " + buf.readableBytes());
+                    }
+                    final java.util.UUID passengerUuid = buf.readUUID();
+                    final float offsetX = buf.readFloat();
+                    final float offsetY = buf.readFloat();
+                    final float offsetZ = buf.readFloat();
+                    final int lockRotation = buf.readUnsignedByte();
+                    final float rotationOffsetDegrees = buf.readFloat();
+                    if (!Float.isFinite(offsetX) || !Float.isFinite(offsetY) || !Float.isFinite(offsetZ)
+                            || !Float.isFinite(rotationOffsetDegrees) || lockRotation > 1) {
+                        throw new DecoderException("Invalid custom seat offset coordinates, lock flag, or rotation offset");
+                    }
+                    return CustomSeatOffsetPayload.set(passengerUuid, offsetX, offsetY, offsetZ,
+                            lockRotation == 1, rotationOffsetDegrees);
+                }
+                throw new DecoderException("Invalid custom seat offset action: " + action);
+            }
+
             default -> throw new IllegalStateException("Unexpected value: " + PayloadType.values()[type]);
         }
     });
