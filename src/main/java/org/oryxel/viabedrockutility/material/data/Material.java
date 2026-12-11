@@ -11,6 +11,7 @@ import net.minecraft.client.renderer.*;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.Util;
+import org.oryxel.viabedrockutility.material.NoDepthEntityMaterials;
 
 import java.util.*;
 import java.util.function.Function;
@@ -153,6 +154,11 @@ public record Material(String identifier, String baseIdentifier, MaterialInfo in
             });
         }
 
+        /** Bedrock {@code "depthFunc": "Always"} or the {@code DisableDepthTest} state. */
+        public boolean ignoresDepth() {
+            return NoDepthEntityMaterials.ignoresDepth(this.depthFunc, this.states);
+        }
+
         public Function<ResourceLocation, RenderType> build() {
             return Objects.requireNonNullElseGet(this.function, () -> this.function = Util.memoize(texture -> {
                 // Use standard MC RenderLayer factory methods so that shader mods (Iris, etc.)
@@ -160,6 +166,11 @@ public record Material(String identifier, String baseIdentifier, MaterialInfo in
                 // Primary split on DisableCulling: outline/one-sided techniques require cull=true.
                 // USE_EMISSIVE is handled in the renderer via fullbright light override, not here.
                 final boolean noCull = this.states.contains("DisableCulling");
+                // depthFunc Always / DisableDepthTest: see-through surfaces (highlights, x-ray billboards).
+                if (this.ignoresDepth()) {
+                    return NoDepthEntityMaterials.get(texture,
+                            NoDepthEntityMaterials.surface(this.states, this.defines), !noCull);
+                }
                 if (this.states.contains("Blending")) {
                     return noCull ? RenderType.entityTranslucent(texture)
                                   : RenderType.itemEntityTranslucentCull(texture);

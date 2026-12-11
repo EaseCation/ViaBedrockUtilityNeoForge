@@ -36,11 +36,15 @@ public abstract class AttachableMaterials extends RenderType {
         event.registerPipeline(EMISSIVE_ALPHA_TRANSLUCENT);
     }
 
-    public static void clear() { TYPES.clear(); }
+    public static void clear() {
+        TYPES.clear();
+        org.oryxel.viabedrockutility.material.NoDepthEntityMaterials.clear();
+    }
 
     public static boolean owns(RenderPipeline pipeline) {
         return pipeline == EMISSIVE_ALPHA || pipeline == EMISSIVE_ALPHA_TRANSLUCENT
-                || org.oryxel.viabedrockutility.renderer.RigidMeshMaterials.owns(pipeline);
+                || org.oryxel.viabedrockutility.renderer.RigidMeshMaterials.owns(pipeline)
+                || org.oryxel.viabedrockutility.material.NoDepthEntityMaterials.owns(pipeline);
     }
 
     static boolean emissiveAlpha(String material) {
