@@ -559,6 +559,18 @@ public class CustomEntityRenderer<T extends Entity> extends EntityRenderer<T, Cu
     }
 
     @Override
+    protected boolean affectedByCulling(T entity) {
+        for (Model model : this.models) {
+            var material = model.material().info();
+            var skinningColor = material.getVariants().get("skinning_color");
+            if (material.ignoresDepth() || (skinningColor != null && skinningColor.ignoresDepth())) {
+                return false;
+            }
+        }
+        return super.affectedByCulling(entity);
+    }
+
+    @Override
     public boolean shouldRender(T entity, Frustum frustum, double x, double y, double z) {
         if (!frustum.isVisible(getVisualBoundingBox(entity))) return false;
         double d = 64.0F * Entity.getViewScale();
