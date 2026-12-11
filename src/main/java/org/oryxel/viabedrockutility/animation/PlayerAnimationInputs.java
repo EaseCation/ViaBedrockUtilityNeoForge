@@ -1,5 +1,6 @@
 package org.oryxel.viabedrockutility.animation;
 
+import org.oryxel.viabedrockutility.ViaBedrockUtility;
 import team.unnamed.mocha.runtime.Scope;
 import net.easecation.bedrockmotion.mocha.DebugBinding;
 import team.unnamed.mocha.runtime.ExecutionContext;
@@ -28,6 +29,12 @@ class PlayerAnimationInputs {
         query.set("equipped_item_any_tag", (Function<Object>) this::equippedItemAnyTag);
         query.set("get_default_bone_pivot", (Function<Object>) this::defaultBonePivot);
         query.set("property", (Function<Object>) (context, arguments) -> NumberValue.zero());
+        final var utility = ViaBedrockUtility.getInstance();
+        final var handler = utility.getPayloadHandler();
+        if (handler != null) {
+            handler.bindPropertyQueries(query, () ->
+                    utility.isDirectEntityMode() && state != null ? state.playerUuid() : null);
+        }
         query.setFunction("position_delta", this::positionDelta);
         query.setFunction("rotation_to_camera", ignored -> 0.0D);
     }

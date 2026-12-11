@@ -1,5 +1,6 @@
 package org.oryxel.viabedrockutility.mixin.impl.world;
 
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.renderer.entity.EntityRenderer;
@@ -48,15 +49,26 @@ public abstract class ClientWorldMixin {
         }
     }
 
+    @Inject(method = "addEntity", at = @At("RETURN"))
+    private void applyPendingEntityMessages(Entity entity, CallbackInfo ci) {
+        ClientLevel level = (ClientLevel) (Object) this;
+        if (level == Minecraft.getInstance().level && level.getEntity(entity.getUUID()) == entity) {
+            ViaBedrockUtility.getInstance().getPayloadHandler().onClientEntityAdded(entity.getUUID());
+        }
+    }
+
     @Inject(method = "removeEntity", at = @At(value = "HEAD"))
     private void injectRemoveEntity(int entityId, Entity.RemovalReason removalReason, CallbackInfo ci) {
-        if (!ViaBedrockUtility.getInstance().isViaBedrockPresent()) {
+        final ViaBedrockUtility utility = ViaBedrockUtility.getInstance();
+        ClientLevel level = (ClientLevel) (Object) this;
+        if (!utility.isCustomEntityRenderingEnabled()
+                || (!utility.isViaBedrockPresent() && level != Minecraft.getInstance().level)) {
             return;
         }
 
-        final PayloadHandler handler = ViaBedrockUtility.getInstance().getPayloadHandler();
+        final PayloadHandler handler = utility.getPayloadHandler();
 
-        Entity entity = ((ClientLevel) (Object) this).getEntity(entityId);
+        Entity entity = level.getEntity(entityId);
         if (entity != null) {
             handler.removeCustomEntity(entity.getUUID());
         }

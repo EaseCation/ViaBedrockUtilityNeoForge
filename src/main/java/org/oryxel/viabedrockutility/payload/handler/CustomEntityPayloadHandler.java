@@ -1,7 +1,9 @@
 package org.oryxel.viabedrockutility.payload.handler;
 
 import lombok.Getter;
+import lombok.AccessLevel;
 import net.easecation.bedrockmotion.pack.PackManager;
+import org.oryxel.viabedrockutility.ViaBedrockUtility;
 import org.oryxel.viabedrockutility.entity.CustomEntityTicker;
 import org.oryxel.viabedrockutility.enums.bedrock.ActorFlags;
 import org.oryxel.viabedrockutility.neoforge.ViaBedrockUtilityNeoForge;
@@ -11,17 +13,27 @@ import net.easecation.bedrockmotion.pack.definitions.EntityDefinitions;
 import org.oryxel.viabedrockutility.payload.PayloadHandler;
 import org.oryxel.viabedrockutility.payload.BasePayload;
 import org.oryxel.viabedrockutility.payload.impl.entity.AnimatePayload;
+import org.oryxel.viabedrockutility.payload.impl.entity.DirectEntityPayload;
 import org.oryxel.viabedrockutility.payload.impl.entity.ModelRequestPayload;
 import org.oryxel.viabedrockutility.payload.impl.player.PlayerAnimatePayload;
 import org.oryxel.viabedrockutility.renderer.CustomPlayerRenderer;
 import team.unnamed.mocha.runtime.Scope;
+import team.unnamed.mocha.runtime.value.Function;
+import team.unnamed.mocha.runtime.value.MutableObjectBinding;
+import team.unnamed.mocha.runtime.value.NumberValue;
+import team.unnamed.mocha.runtime.value.Value;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Supplier;
 import net.neoforged.neoforge.client.event.RenderFrameEvent;
 
 @Getter
@@ -30,7 +42,19 @@ public class CustomEntityPayloadHandler extends PayloadHandler {
     public static final Material DEFAULT_MATERIAL;
     static final int MAX_OPERATIONS_PER_FRAME = 4;
     static final long FRAME_BUDGET_NANOS = 2_000_000L;
+    private static final int MAX_PENDING_ENTITY_UUIDS = 4096;
+    // Without a schema, a missing property must work in both numeric and string expressions.
+    private static final Value MISSING_PROPERTY = new Value() {
+        @Override public String getAsString() { return ""; }
+        @Override public boolean getAsBoolean() { return false; }
+    };
     private final ModelRequestQueue<ModelRequestState, String> modelRequests = new ModelRequestQueue<>(2048, 4096, 8);
+    @Getter(AccessLevel.NONE)
+    private final LinkedHashMap<UUID, List<DirectEntityPayload.EntityMessage>> pendingEntityMessages = new LinkedHashMap<>();
+    @Getter(AccessLevel.NONE)
+    private Long lastPendingEntityOverflowWarning;
+    @Getter(AccessLevel.NONE)
+    private final Map<UUID, Map<String, Object>> entityProperties = new HashMap<>();
     private long invalidModelRequests;
     private long unknownModelRequests;
     private String lastModelFailure = "";
@@ -39,6 +63,71 @@ public class CustomEntityPayloadHandler extends PayloadHandler {
         BASE_SCOPE.readOnly(true);
 
         DEFAULT_MATERIAL = VanillaMaterials.getMaterial("entity");
+    }
+
+    public void handleDirectEntityMessage(DirectEntityPayload.EntityMessage message, boolean entityPresent) {
+        UUID uuid = message.uuid();
+        if (!entityPresent) {
+            pendingEntityMessages.computeIfAbsent(uuid, ignored -> new ArrayList<>()).add(message);
+            if (pendingEntityMessages.size() > MAX_PENDING_ENTITY_UUIDS) {
+                var oldest = pendingEntityMessages.pollFirstEntry();
+                long now = System.nanoTime();
+                if (lastPendingEntityOverflowWarning == null || now - lastPendingEntityOverflowWarning >= 5_000_000_000L) {
+                    lastPendingEntityOverflowWarning = now;
+                    ViaBedrockUtilityNeoForge.LOGGER.warn("[Entity] Pending direct entity limit ({}) reached, dropping messages for UUID {}",
+                            MAX_PENDING_ENTITY_UUIDS, oldest.getKey());
+                }
+            }
+            return;
+        }
+
+        switch (message) {
+            case DirectEntityPayload.Model model -> {
+                if (model.identifier().isEmpty()) {
+                    modelRequests.forget(uuid);
+                    CustomEntityTicker ticker = cachedCustomEntities.remove(uuid);
+                    if (ticker != null) ticker.getRenderer().invalidateFrozenMeshes("model_cleared");
+                } else {
+                    handle(new ModelRequestPayload(model.identifier(), Set.of(), model.variant(),
+                            model.markVariant(), model.skinId(), model.scale(), uuid));
+                }
+            }
+            case DirectEntityPayload.Properties properties -> {
+                if (properties.values().isEmpty()) return;
+                Map<String, Object> values = entityProperties.computeIfAbsent(uuid, ignored -> new HashMap<>());
+                boolean changed = false;
+                for (var entry : properties.values().entrySet()) {
+                    changed |= !Objects.equals(values.put(entry.getKey(), entry.getValue()), entry.getValue());
+                }
+                CustomEntityTicker ticker = cachedCustomEntities.get(uuid);
+                if (changed && ticker != null) {
+                    ticker.getRenderer().requestAnimationRefresh();
+                    ticker.update();
+                }
+            }
+            case DirectEntityPayload.Animate animate -> handle(new AnimatePayload(uuid, animate.animation()));
+        }
+    }
+
+    public void onClientEntityAdded(UUID uuid) {
+        var messages = pendingEntityMessages.remove(uuid);
+        if (messages != null) {
+            for (var message : messages) handleDirectEntityMessage(message, true);
+        }
+    }
+
+    public void bindPropertyQueries(MutableObjectBinding query, Supplier<UUID> owner) {
+        query.set("property", (Function<Object>) (execution, arguments) -> {
+            UUID uuid = owner.get();
+            if (uuid == null || arguments.length() == 0) return NumberValue.zero();
+            Object value = entityProperties.getOrDefault(uuid, Map.of()).get(arguments.next().eval().getAsString());
+            return value == null ? MISSING_PROPERTY : Value.of(value);
+        });
+        query.set("has_property", (Function<Object>) (execution, arguments) -> {
+            UUID uuid = owner.get();
+            return Value.of(uuid != null && arguments.length() != 0
+                    && entityProperties.getOrDefault(uuid, Map.of()).containsKey(arguments.next().eval().getAsString()));
+        });
     }
 
     @Override
@@ -84,12 +173,16 @@ public class CustomEntityPayloadHandler extends PayloadHandler {
 
     @Override
     public void clearCustomEntityModels() {
+        pendingEntityMessages.clear();
+        entityProperties.clear();
         modelRequests.clear();
         super.clearCustomEntityModels();
     }
 
     @Override
     public void removeCustomEntity(UUID uuid) {
+        pendingEntityMessages.remove(uuid);
+        entityProperties.remove(uuid);
         modelRequests.forget(uuid);
         super.removeCustomEntity(uuid);
     }
@@ -143,7 +236,7 @@ public class CustomEntityPayloadHandler extends PayloadHandler {
             CustomEntityTicker previous = cachedCustomEntities.get(id);
             CustomEntityTicker ticker = previous;
             if (ticker == null || !ticker.getEntityDefinition().identifier().equals(state.identifier())) {
-                ticker = createTicker(packManager, definition);
+                ticker = createTicker(packManager, definition, id);
             }
             state.apply(ticker);
             if (ticker != previous) {
@@ -154,8 +247,9 @@ public class CustomEntityPayloadHandler extends PayloadHandler {
         } finally { profiler.pop(); }
     }
 
-    CustomEntityTicker createTicker(PackManager manager, EntityDefinitions.EntityDefinition definition) {
-        return new CustomEntityTicker(manager, definition);
+    CustomEntityTicker createTicker(PackManager manager, EntityDefinitions.EntityDefinition definition, UUID uuid) {
+        return new CustomEntityTicker(manager, definition,
+                ViaBedrockUtility.getInstance().isDirectEntityMode() ? uuid : null);
     }
 
     void playCustomAnimation(UUID id, String animation) {

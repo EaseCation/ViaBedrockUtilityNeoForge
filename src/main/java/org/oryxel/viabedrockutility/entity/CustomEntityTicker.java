@@ -50,6 +50,7 @@ public class CustomEntityTicker implements AnimationEventListener {
     private Set<ActorFlags> entityFlags = EnumSet.noneOf(ActorFlags.class);
 
     private final CustomEntityPayloadHandler payloadHandler = ViaBedrockUtility.getInstance().getPayloadHandler();
+    private final UUID propertyOwner;
     private final PackManager packManager;
     @Getter
     private final BedrockEntityMotion motion = new BedrockEntityMotion();
@@ -122,7 +123,13 @@ public class CustomEntityTicker implements AnimationEventListener {
 
     public CustomEntityTicker(final PackManager packManager,
                               final EntityDefinitions.EntityDefinition entityDefinition) {
+        this(packManager, entityDefinition, null);
+    }
+
+    public CustomEntityTicker(final PackManager packManager,
+                              final EntityDefinitions.EntityDefinition entityDefinition, final UUID propertyOwner) {
         this.packManager = Objects.requireNonNull(packManager, "packManager");
+        this.propertyOwner = propertyOwner;
         this.vbuMaterialDefinitions =
                 new org.oryxel.viabedrockutility.pack.definitions.MaterialDefinitions(this.packManager);
         this.entityDefinition = Objects.requireNonNull(entityDefinition, "entityDefinition");
@@ -142,6 +149,13 @@ public class CustomEntityTicker implements AnimationEventListener {
         variableBinding.set("gliding_speed_value", Value.of(1.0));
         this.entityScope.set("variable", variableBinding);
         this.entityScope.set("v", variableBinding);
+        if (this.propertyOwner != null) {
+            final MutableObjectBinding queryBinding = new MutableObjectBinding();
+            this.bindPropertyQueries(queryBinding);
+            queryBinding.block();
+            this.entityScope.set("query", queryBinding);
+            this.entityScope.set("q", queryBinding);
+        }
 
         // Pre-parse and execute initialize scripts
         try {
@@ -273,8 +287,15 @@ public class CustomEntityTicker implements AnimationEventListener {
      * Shared between update() (render controller evaluation) and renderer's buildFrameScope().
      */
     public void populateEntityQueries(final MutableObjectBinding queryBinding) {
+        this.bindPropertyQueries(queryBinding);
         populateEntityQueries(queryBinding, this.variant, this.markVariant, this.skinId,
                 this.entityFlags(), BedrockMappings.getBedrockEntityFlagMoLangQueries());
+    }
+
+    public void bindPropertyQueries(final MutableObjectBinding queryBinding) {
+        if (this.propertyOwner != null) {
+            this.payloadHandler.bindPropertyQueries(queryBinding, () -> this.propertyOwner);
+        }
     }
 
     public void populateEntityQueries(final MutableObjectBinding queryBinding, final EntityQueryState previous) {

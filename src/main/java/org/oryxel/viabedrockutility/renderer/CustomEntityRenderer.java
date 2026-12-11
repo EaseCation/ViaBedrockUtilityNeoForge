@@ -117,6 +117,7 @@ public class CustomEntityRenderer<T extends Entity> extends EntityRenderer<T, Cu
         super(context);
         this.models = models;
         this.ticker = ticker;
+        this.ticker.bindPropertyQueries(this.reusableQueryBinding);
     }
 
     // Use identity hash as initial offset so different entities' LOD frames are evenly distributed

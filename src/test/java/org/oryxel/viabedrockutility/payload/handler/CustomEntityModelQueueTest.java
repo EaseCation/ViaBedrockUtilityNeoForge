@@ -2,11 +2,15 @@ package org.oryxel.viabedrockutility.payload.handler;
 
 import net.easecation.bedrockmotion.pack.PackManager;
 import net.easecation.bedrockmotion.pack.definitions.EntityDefinitions;
+import net.easecation.bedrockmotion.mocha.MoLangEngine;
 import org.junit.jupiter.api.Test;
 import org.oryxel.viabedrockutility.entity.CustomEntityTicker;
 import org.oryxel.viabedrockutility.payload.impl.entity.AnimatePayload;
+import org.oryxel.viabedrockutility.payload.impl.entity.DirectEntityPayload;
 import org.oryxel.viabedrockutility.payload.impl.entity.ModelRequestPayload;
 import org.oryxel.viabedrockutility.renderer.CustomEntityRenderer;
+import team.unnamed.mocha.runtime.value.MutableObjectBinding;
+import team.unnamed.mocha.runtime.value.Value;
 import java.util.*;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -25,7 +29,7 @@ class CustomEntityModelQueueTest {
             when(ticker.getEntityDefinition()).thenReturn(DEF);
             when(ticker.getRenderer()).thenReturn(mock(CustomEntityRenderer.class));
         }
-        @Override CustomEntityTicker createTicker(PackManager manager, EntityDefinitions.EntityDefinition definition) {
+        @Override CustomEntityTicker createTicker(PackManager manager, EntityDefinitions.EntityDefinition definition, UUID uuid) {
             calls.add("create");return ticker;
         }
         @Override void playCustomAnimation(UUID id, String animation) {calls.add(animation);}
@@ -101,5 +105,103 @@ class CustomEntityModelQueueTest {
         h.handle(model(ID,1));h.pumpUntilIdle();assertTrue(h.getCachedCustomEntities().isEmpty());
         h.handle(model(ID,1));h.drainModelRequests();verify(h.ticker,times(1)).update();
         assertEquals(1L,h.modelRequestSnapshot().get("failed"));
+    }
+
+    @Test void directMessagesWaitForTheMatchingUuidAndPreserveModelAnimationOrder() {
+        Handler handler = new Handler(packs());
+        handler.handleDirectEntityMessage(directModel("test:entity"), false);
+        handler.handleDirectEntityMessage(new DirectEntityPayload.Properties(ID, 20, Map.of("ns:tint", 0.75F)), false);
+        handler.handleDirectEntityMessage(new DirectEntityPayload.Animate(ID, 20, "animation.walk"), false);
+        handler.onClientEntityAdded(new UUID(0, 2));
+        handler.drainModelRequests();
+        assertTrue(handler.calls.isEmpty());
+
+        handler.onClientEntityAdded(ID);
+        handler.pumpUntilIdle();
+        assertEquals(List.of("create", "animation.walk"), handler.calls);
+        assertSame(handler.ticker, handler.getCachedCustomEntities().get(ID));
+        verify(handler.ticker).updateRenderQueries(1, 2, 3);
+        verify(handler.ticker).setScale(0.5F);
+    }
+
+    @Test void directPendingOverflowEvictsTheEarliestInsertedUuid() {
+        Handler handler = new Handler(packs());
+        for (int i = 1; i <= 4096; i++) {
+            handler.handleDirectEntityMessage(new DirectEntityPayload.Model(
+                    new UUID(0, i), i, "test:entity", 1, 2, 3, 0.5F), false);
+        }
+        handler.handleDirectEntityMessage(new DirectEntityPayload.Animate(ID, 1, "animation.walk"), false);
+        UUID newest = new UUID(0, 4097);
+        handler.handleDirectEntityMessage(new DirectEntityPayload.Model(
+                newest, 4097, "test:entity", 1, 2, 3, 0.5F), false);
+
+        handler.onClientEntityAdded(ID);
+        handler.pumpUntilIdle();
+        assertTrue(handler.calls.isEmpty());
+
+        UUID second = new UUID(0, 2);
+        handler.onClientEntityAdded(second);
+        handler.onClientEntityAdded(newest);
+        handler.pumpUntilIdle();
+        assertEquals(Set.of(second, newest), handler.getCachedCustomEntities().keySet());
+    }
+
+    @Test void directModelClearPreservesPropertiesAndCancelsQueuedModels() throws Exception {
+        Handler handler = new Handler(packs());
+        handler.handleDirectEntityMessage(directModel("test:entity"), true);
+        handler.pumpUntilIdle();
+        handler.handleDirectEntityMessage(new DirectEntityPayload.Properties(ID, 20, Map.of("ns:tint", 0.25F)), true);
+        verify(handler.ticker.getRenderer()).requestAnimationRefresh();
+        handler.handleDirectEntityMessage(directModel(""), true);
+        assertTrue(handler.getCachedCustomEntities().isEmpty());
+        assertEquals(0.25, evaluate(handler, "q.property('ns:tint')").getAsNumber());
+
+        handler.handleDirectEntityMessage(directModel("test:entity"), true);
+        handler.handleDirectEntityMessage(directModel(""), true);
+        handler.pumpUntilIdle();
+        assertTrue(handler.getCachedCustomEntities().isEmpty());
+    }
+
+    @Test void directPropertiesExposeTypesAndClearOnRemovalOrWorldChange() throws Exception {
+        Handler handler = new Handler(packs());
+        Value absent = evaluate(handler, "q.property('ns:absent')");
+        assertFalse(absent.getAsBoolean());
+        assertEquals(0, absent.getAsNumber());
+        assertEquals("", absent.getAsString());
+        assertFalse(evaluate(handler, "query.has_property('ns:absent')").getAsBoolean());
+        assertTrue(evaluate(handler, "q.property('ns:absent') == 0").getAsBoolean());
+        assertTrue(evaluate(handler, "q.property('ns:absent') == ''").getAsBoolean());
+
+        handler.handleDirectEntityMessage(new DirectEntityPayload.Properties(ID, 20,
+                Map.of("ns:flag", false, "ns:count", -3, "ns:tint", 0.75F, "ns:state", "ready")), true);
+        handler.handleDirectEntityMessage(new DirectEntityPayload.Properties(ID, 20, Map.of("ns:count", 5)), true);
+        assertTrue(evaluate(handler, "q.has_property('ns:flag')").getAsBoolean());
+        assertEquals(0, evaluate(handler, "q.property('ns:flag')").getAsNumber());
+        assertEquals(5, evaluate(handler, "query.property('ns:count')").getAsNumber());
+        assertEquals(0.75, evaluate(handler, "q.property('ns:tint')").getAsNumber());
+        assertEquals("ready", evaluate(handler, "q.property('ns:state')").getAsString());
+
+        handler.removeCustomEntity(ID);
+        assertFalse(evaluate(handler, "q.has_property('ns:flag')").getAsBoolean());
+        handler.handleDirectEntityMessage(directModel("test:entity"), false);
+        handler.handleDirectEntityMessage(new DirectEntityPayload.Properties(ID, 20, Map.of("ns:tint", 1.0F)), false);
+        handler.clearCustomEntityModels();
+        handler.onClientEntityAdded(ID);
+        handler.pumpUntilIdle();
+        assertTrue(handler.calls.isEmpty());
+        assertFalse(evaluate(handler, "q.has_property('ns:tint')").getAsBoolean());
+    }
+
+    private static DirectEntityPayload.Model directModel(String identifier) {
+        return new DirectEntityPayload.Model(ID, 20, identifier, 1, 2, 3, 0.5F);
+    }
+
+    private static Value evaluate(Handler handler, String expression) throws Exception {
+        var query = new MutableObjectBinding();
+        handler.bindPropertyQueries(query, () -> ID);
+        var scope = MoLangEngine.newScope();
+        scope.set("query", query);
+        scope.set("q", query);
+        return MoLangEngine.eval(scope, MoLangEngine.parse(expression));
     }
 }

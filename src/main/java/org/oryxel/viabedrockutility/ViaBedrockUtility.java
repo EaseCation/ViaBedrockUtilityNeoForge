@@ -7,6 +7,7 @@ import lombok.Setter;
 import net.easecation.bedrockmotion.pack.PackManager;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.network.Connection;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.ChatFormatting;
@@ -16,6 +17,7 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent;
 import net.neoforged.neoforge.client.network.ClientPacketDistributor;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
+import net.neoforged.neoforge.network.handling.IPayloadContext;
 import org.oryxel.viabedrockutility.mappings.BedrockMappings;
 import org.oryxel.viabedrockutility.material.VanillaMaterials;
 import org.oryxel.viabedrockutility.network.PlayerStateFlags;
@@ -25,6 +27,7 @@ import org.oryxel.viabedrockutility.payload.PlayerStatePayload;
 import org.oryxel.viabedrockutility.payload.handler.CustomEntityPayloadHandler;
 import org.oryxel.viabedrockutility.payload.impl.camera.CameraPayload;
 import org.oryxel.viabedrockutility.payload.impl.camera.CameraPayloadHandler;
+import org.oryxel.viabedrockutility.payload.impl.entity.DirectEntityPayload;
 import org.oryxel.viabedrockutility.attachable.AttachableDebugLog;
 import org.oryxel.viabedrockutility.attachable.AttachableRuntimeManager;
 import org.oryxel.viabedrockutility.neoforge.ViaBedrockUtilityNeoForge;
@@ -78,6 +81,17 @@ public class ViaBedrockUtility {
     private final BedrockPlayerPoseDemand playerPoseDemand = new BedrockPlayerPoseDemand();
     private final BedrockParticleRuntime particleRuntime = new BedrockParticleRuntime(this.playerPoseDemand);
     private volatile boolean viaBedrockPresent;
+    @Getter(AccessLevel.NONE)
+    @Setter(AccessLevel.NONE)
+    private volatile Connection connection;
+    @Setter(AccessLevel.NONE)
+    private volatile boolean directEntityMode;
+    @Getter(AccessLevel.NONE)
+    @Setter(AccessLevel.NONE)
+    private Runnable deferredBedrockPackLoad;
+    @Getter(AccessLevel.NONE)
+    @Setter(AccessLevel.NONE)
+    private Long lastInvalidEntityPayload;
     private final PlayerStateTracker playerStateTracker = new PlayerStateTracker();
 
     public void init() {
@@ -101,11 +115,51 @@ public class ViaBedrockUtility {
         // Register custom payload.
         registrar.configurationToClient(BasePayload.ID, BasePayload.STREAM_CODEC, (payload, context) -> payload.handle(this.payloadHandler));
         registrar.playToClient(BasePayload.ID, BasePayload.STREAM_CODEC, (payload, context) -> payload.handle(this.payloadHandler));
+        registrar.playToClient(DirectEntityPayload.TYPE, DirectEntityPayload.STREAM_CODEC, this::handleDirectEntityPayload);
         // Register BECamera payload channel (CONFIGURATION for CONFIRM, PLAY for data).
         registrar.configurationToClient(CameraPayload.ID, CameraPayload.STREAM_CODEC, (payload, context) -> payload.handle(this.cameraPayloadHandler));
         registrar.playToClient(CameraPayload.ID, CameraPayload.STREAM_CODEC, (payload, context) -> payload.handle(this.cameraPayloadHandler));
         registrar.playToServer(PlayerStatePayload.TYPE, PlayerStatePayload.STREAM_CODEC, (payload, context) -> {
         });
+    }
+
+    private void handleDirectEntityPayload(DirectEntityPayload payload, IPayloadContext context) {
+        if (context.connection() != this.connection || !context.connection().isConnected()) return;
+        switch (payload) {
+            case DirectEntityPayload.Enable ignored -> {
+                this.directEntityMode = true;
+                Runnable load = this.deferredBedrockPackLoad;
+                this.deferredBedrockPackLoad = null;
+                if (load != null) load.run();
+            }
+            case DirectEntityPayload.Invalid invalid -> {
+                long now = System.nanoTime();
+                if (this.lastInvalidEntityPayload == null || now - this.lastInvalidEntityPayload >= 5_000_000_000L) {
+                    this.lastInvalidEntityPayload = now;
+                    ViaBedrockUtilityNeoForge.LOGGER.warn("[Entity] Discarding {} payload: {}",
+                            DirectEntityPayload.TYPE.id(), invalid.reason());
+                }
+            }
+            case DirectEntityPayload.EntityMessage message -> {
+                var level = Minecraft.getInstance().level;
+                var entity = level == null ? null : level.getEntity(message.uuid());
+                this.payloadHandler.handleDirectEntityMessage(message, entity != null && !entity.isRemoved());
+            }
+        }
+    }
+
+    public boolean isCustomEntityRenderingEnabled() {
+        return this.viaBedrockPresent || this.directEntityMode;
+    }
+
+    public void loadServerBedrockPacks(Runnable load) {
+        if (isCustomEntityRenderingEnabled()) {
+            this.deferredBedrockPackLoad = null;
+            load.run();
+        } else {
+            // A Paper pack can finish loading during CONFIGURATION, before PLAY's ENABLE.
+            this.deferredBedrockPackLoad = load;
+        }
     }
 
     /** Capability advertisement used by the login hook; these markers do not register a new codec. */
@@ -233,8 +287,9 @@ public class ViaBedrockUtility {
     }
 
     /** Starts a clean connection scope before any new resource-pack payload can be accepted. */
-    public long beginConnection() {
-        return resetConnectionResources();
+    public void beginConnection(Connection connection) {
+        resetConnectionResources();
+        this.connection = connection;
     }
 
     /** Retires the current scope so late resource work cannot publish into a later connection. */
@@ -242,10 +297,14 @@ public class ViaBedrockUtility {
         resetConnectionResources();
     }
 
-    private synchronized long resetConnectionResources() {
+    private synchronized void resetConnectionResources() {
         final long nextEpoch = this.connectionEpochCounter.incrementAndGet();
         this.connectionEpoch = nextEpoch;
         this.viaBedrockPresent = false;
+        this.connection = null;
+        this.directEntityMode = false;
+        this.deferredBedrockPackLoad = null;
+        this.lastInvalidEntityPayload = null;
         this.playerStateTracker.reset();
         this.setPackManager(null);
         if (this.payloadHandler != null) {
@@ -254,7 +313,6 @@ public class ViaBedrockUtility {
         TextureProcessor.clear();
         net.easecation.beparticle.ParticleManager.INSTANCE
                 .loadDefinitions("viabedrockutility", Map.of());
-        return nextEpoch;
     }
 
     /**

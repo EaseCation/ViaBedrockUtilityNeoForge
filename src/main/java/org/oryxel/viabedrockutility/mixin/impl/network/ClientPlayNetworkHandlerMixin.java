@@ -3,24 +3,35 @@ package org.oryxel.viabedrockutility.mixin.impl.network;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientPacketListener;
+import net.minecraft.network.protocol.common.ServerboundCustomPayloadPacket;
 import net.minecraft.network.protocol.game.ClientboundDamageEventPacket;
 import net.minecraft.network.protocol.game.ClientboundEntityEventPacket;
+import net.minecraft.network.protocol.game.ClientboundLoginPacket;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityEvent;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
+import net.neoforged.neoforge.network.payload.MinecraftRegisterPayload;
 import org.oryxel.viabedrockutility.ViaBedrockUtility;
 import org.oryxel.viabedrockutility.entity.CustomEntityTicker;
 import org.oryxel.viabedrockutility.payload.handler.CustomEntityPayloadHandler;
+import org.oryxel.viabedrockutility.payload.impl.entity.DirectEntityPayload;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+import java.util.Set;
 import java.util.UUID;
 
 @Mixin(ClientPacketListener.class)
 public class ClientPlayNetworkHandlerMixin {
+    @Inject(method = "handleLogin", at = @At("RETURN"))
+    private void registerDirectEntityChannel(ClientboundLoginPacket packet, CallbackInfo ci) {
+        ((ClientPacketListener) (Object) this).getConnection().send(new ServerboundCustomPayloadPacket(
+                new MinecraftRegisterPayload(Set.of(DirectEntityPayload.TYPE.id()))));
+    }
+
     // RETURN 位于原版的线程检查之后，避免网络线程和客户端线程重复记录同一个包。
     @Inject(method = "handleDamageEvent", at = @At("RETURN"), require = 1)
     private void recordCustomEntityHurt(ClientboundDamageEventPacket packet, CallbackInfo ci) {

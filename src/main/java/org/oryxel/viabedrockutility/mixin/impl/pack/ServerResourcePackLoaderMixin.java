@@ -25,16 +25,14 @@ import java.util.Map;
 public class ServerResourcePackLoaderMixin {
     @Inject(method = "loadRequestedPacks", at = @At("HEAD"))
     private void loadRequestedPacks(List<PackReloadConfig.IdAndPath> packs, CallbackInfoReturnable<List<Pack>> cir) {
-        if (!ViaBedrockUtility.getInstance().isViaBedrockPresent()) {
-            return;
-        }
-
-        ViaBedrockUtilityNeoForge.LOGGER.debug("[ResourcePack] Intercepting server resource packs, {} pack(s) received", packs.size());
-        final long connectionEpoch = ViaBedrockUtility.getInstance().getConnectionEpoch();
-        loadBedrockPacks(packs, connectionEpoch);
+        final ViaBedrockUtility utility = ViaBedrockUtility.getInstance();
+        final long connectionEpoch = utility.getConnectionEpoch();
+        final List<PackReloadConfig.IdAndPath> snapshot = List.copyOf(packs);
+        utility.loadServerBedrockPacks(() -> loadBedrockPacks(snapshot, connectionEpoch));
     }
 
     private void loadBedrockPacks(List<PackReloadConfig.IdAndPath> packs, long connectionEpoch) {
+        ViaBedrockUtilityNeoForge.LOGGER.debug("[ResourcePack] Intercepting server resource packs, {} pack(s) received", packs.size());
         final List<Content> contents = new ArrayList<>();
         final List<BedrockPackDiagnostics.PackInput> diagnosticInputs = new ArrayList<>();
         boolean sawEmbeddedPack = false;
