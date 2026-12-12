@@ -24,6 +24,7 @@ import org.oryxel.viabedrockutility.mappings.BedrockMappings;
 import org.oryxel.viabedrockutility.material.data.Material;
 import org.oryxel.viabedrockutility.payload.handler.CustomEntityPayloadHandler;
 import org.oryxel.viabedrockutility.renderer.CustomEntityRenderer;
+import org.oryxel.viabedrockutility.renderer.RenderControllerOverlay;
 import org.oryxel.viabedrockutility.renderer.RenderControllerUvAnim;
 import org.oryxel.viabedrockutility.renderer.model.CustomEntityModel;
 import org.oryxel.viabedrockutility.util.EntityRendererContextUtil;
@@ -115,6 +116,7 @@ public class CustomEntityTicker implements AnimationEventListener {
 
     private boolean hasPlayInitAnimation;
     private final RenderControllerEvaluator.Prepared renderProgram;
+    private final Map<String, RenderControllerOverlay> renderOverlays;
 
     public CustomEntityTicker(final EntityDefinitions.EntityDefinition entityDefinition) {
         this(Objects.requireNonNull(ViaBedrockUtility.getInstance().getPackManager(), "packManager"),
@@ -128,6 +130,13 @@ public class CustomEntityTicker implements AnimationEventListener {
 
     public CustomEntityTicker(final PackManager packManager,
                               final EntityDefinitions.EntityDefinition entityDefinition, final UUID propertyOwner) {
+        this(packManager, entityDefinition, propertyOwner, Map.of());
+    }
+
+    public CustomEntityTicker(final PackManager packManager,
+                              final EntityDefinitions.EntityDefinition entityDefinition, final UUID propertyOwner,
+                              final Map<String, RenderControllerOverlay> renderOverlays) {
+        this.renderOverlays = renderOverlays;
         this.packManager = Objects.requireNonNull(packManager, "packManager");
         this.propertyOwner = propertyOwner;
         this.vbuMaterialDefinitions =
@@ -453,7 +462,11 @@ public class CustomEntityTicker implements AnimationEventListener {
                     }
                 }
             }
-            this.renderer.getModels().add(new CustomEntityRenderer.Model(model.key(), model.geometryValue(), cModel, texture, evalMaterial(executionScope, model.controller()), model.controller(), visibleBounds, parsedPV, RenderControllerUvAnim.create(model.controller())));
+            var controller = model.controller();
+            var overlay = controller == null ? null : this.renderOverlays.get(controller.identifier());
+            this.renderer.getModels().add(new CustomEntityRenderer.Model(model.key(), model.geometryValue(),
+                    cModel, texture, evalMaterial(executionScope, controller), controller, visibleBounds,
+                    parsedPV, RenderControllerUvAnim.create(controller), overlay));
             this.availableModels.add(model.key());
         }
         this.renderer.getModels().removeIf(model -> !this.availableModels.contains(model.key()));

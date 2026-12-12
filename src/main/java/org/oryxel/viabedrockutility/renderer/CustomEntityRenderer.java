@@ -42,6 +42,7 @@ import org.oryxel.viabedrockutility.material.data.Material;
 import org.oryxel.viabedrockutility.mixin.interfaces.IModelPart;
 import org.oryxel.viabedrockutility.renderer.model.CustomEntityModel;
 import team.unnamed.mocha.parser.ast.Expression;
+import org.oryxel.viabedrockutility.material.NoDepthEntityMaterials;
 import team.unnamed.mocha.runtime.Scope;
 import team.unnamed.mocha.runtime.value.MutableObjectBinding;
 import team.unnamed.mocha.runtime.value.Value;
@@ -174,14 +175,16 @@ public class CustomEntityRenderer<T extends Entity> extends EntityRenderer<T, Cu
                 VbuRenderMetrics.recordPoseMeshBudgetDeferral();
             }
 
-            final Scope frameScope;
+            Scope frameScope;
             if (shouldAnimate) {
                 ecPerf.push("ec:viabedrockutility/entity/animation");
                 try {
                     // Build per-frame scope with all query bindings, execute pre_animation, set up animators
                     frameScope = this.buildFrameScope(state);
                     this.ticker.runPreAnimationTask(frameScope);
-                    this.animators.values().forEach(a -> a.setBaseScope(frameScope));
+                    for (Animator animator : this.animators.values()) {
+                        animator.setBaseScope(frameScope);
+                    }
                     this.evaluateAnimationConditions(frameScope);
 
                     // Tick animation controllers (evaluate transitions, update blend weights)
@@ -244,7 +247,19 @@ public class CustomEntityRenderer<T extends Entity> extends EntityRenderer<T, Cu
 
                 try {
                     Material.MaterialInfo.Variant skinningColor = model.material.info().getVariants().get("skinning_color");
-                    RenderType renderType = skinningColor.build().apply(model.texture);
+                    RenderControllerOverlay overlay = model.overlay();
+                    int vertexColor = -1;
+                    RenderType renderType;
+                    if (overlay == null) {
+                        renderType = skinningColor.build().apply(model.texture);
+                    } else {
+                        if (frameScope == null) {
+                            frameScope = this.buildFrameScope(state);
+                            this.ticker.runPreAnimationTask(frameScope);
+                        }
+                        vertexColor = overlay.evaluate(frameScope);
+                        renderType = NoDepthEntityMaterials.getWithOverlay(model.texture, skinningColor);
+                    }
                     if (renderType != null) {
                         // ignore_lighting / emissive -> render flat & fully bright like Bedrock. FULL_BRIGHT
                         // maxes the lightmap, but Minecraft's entity shader also applies normal-based
@@ -262,7 +277,7 @@ public class CustomEntityRenderer<T extends Entity> extends EntityRenderer<T, Cu
 
                         boolean queuedCachedMesh = false;
                         // uv_anim changes UVs without a pose revision, so it must not be baked into a pose mesh.
-                        if (config.isFrozenMeshEnabled() && model.uvAnim() == null) {
+                        if (config.isFrozenMeshEnabled() && model.uvAnim() == null && overlay == null) {
                             queuedCachedMesh = this.tryQueuePoseMesh(
                                     state, model, renderType, vertexConsumers, effectiveLight, flatLight,
                                     matrices.last().pose());
@@ -278,7 +293,7 @@ public class CustomEntityRenderer<T extends Entity> extends EntityRenderer<T, Cu
                             // Signal flat normals without wrapping the consumer, preserving Sodium's writer.
                             VbuCompileScratch.FLAT_NORMAL = flatLight;
                             model.model.renderToBuffer(
-                                    matrices, vertexConsumer, effectiveLight, state.packedOverlay());
+                                    matrices, vertexConsumer, effectiveLight, state.packedOverlay(), vertexColor);
                         }
                     }
                 } catch (StackOverflowError soe) {
@@ -821,7 +836,7 @@ public class CustomEntityRenderer<T extends Entity> extends EntityRenderer<T, Cu
      */
     public record Model(String key, String geometry, CustomEntityModel<CustomEntityRenderState> model, ResourceLocation texture, Material material, BedrockRenderController controller,
                         net.easecation.bedrockmotion.pack.definitions.VisibleBounds visibleBounds,
-                        Map<String, Object> parsedPartVisibility, RenderControllerUvAnim uvAnim) {
+                        Map<String, Object> parsedPartVisibility, RenderControllerUvAnim uvAnim, RenderControllerOverlay overlay) {
     }
 
     @Getter

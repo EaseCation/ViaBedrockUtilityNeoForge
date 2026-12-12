@@ -35,6 +35,6 @@ class CustomEntityCullingTest {
 
     private static CustomEntityRenderer.Model modelWith(Material.MaterialInfo info) {
         var material = new Material("test", "", info);
-        return new CustomEntityRenderer.Model("test", null, null, null, material, null, null, null, null);
+        return new CustomEntityRenderer.Model("test", null, null, null, material, null, null, null, null, null);
     }
 }

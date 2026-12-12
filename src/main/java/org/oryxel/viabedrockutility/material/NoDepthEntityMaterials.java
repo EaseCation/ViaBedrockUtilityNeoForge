@@ -7,6 +7,7 @@ import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.resources.ResourceLocation;
 import net.neoforged.neoforge.client.event.RegisterRenderPipelinesEvent;
+import org.oryxel.viabedrockutility.material.data.Material;
 
 import java.util.HashMap;
 import java.util.List;
@@ -30,6 +31,11 @@ public abstract class NoDepthEntityMaterials extends RenderType {
     private record Key(Surface surface, boolean cull) {}
     private record TypeKey(ResourceLocation texture, Surface surface, boolean cull) {}
 
+    private record OverlayKey(Surface surface, boolean cull, boolean depth, boolean writeDepth) {}
+    private record OverlayTypeKey(ResourceLocation texture, OverlayKey material) {}
+
+    private static final Map<OverlayKey, RenderPipeline> OVERLAY_PIPELINES = new HashMap<>();
+    private static final Map<OverlayTypeKey, RenderType> OVERLAY_TYPES = new HashMap<>();
     private static final Map<Key, RenderPipeline> PIPELINES = new HashMap<>();
     private static final Map<TypeKey, RenderType> TYPES = new HashMap<>();
 
@@ -53,6 +59,37 @@ public abstract class NoDepthEntityMaterials extends RenderType {
                 .withDepthWrite(false);
         if (surface != Surface.OPAQUE) builder.withShaderDefine("ALPHA_CUTOUT", 0.1F);
         if (surface == Surface.BLEND) builder.withBlend(BlendFunction.TRANSLUCENT);
+        return builder.build();
+    }
+
+    public static RenderType getWithOverlay(ResourceLocation texture, Material.MaterialInfo material) {
+        Set<String> states = material.getStates();
+        boolean depth = !material.ignoresDepth();
+        OverlayKey key = new OverlayKey(surface(states, material.getDefines()), !states.contains("DisableCulling"),
+                depth, depth && !states.contains("DisableDepthWrite"));
+        RenderPipeline pipeline = OVERLAY_PIPELINES.computeIfAbsent(key, NoDepthEntityMaterials::overlayPipeline);
+        return OVERLAY_TYPES.computeIfAbsent(new OverlayTypeKey(texture, key), ignored -> create(
+                "vbu_entity_overlay", 1536, true, key.surface() == Surface.BLEND, pipeline,
+                CompositeState.builder().setTextureState(new TextureStateShard(texture, false))
+                        .setLightmapState(LIGHTMAP).setOverlayState(OVERLAY).createCompositeState(true)));
+    }
+
+    private static RenderPipeline overlayPipeline(OverlayKey key) {
+        var shader = ResourceLocation.fromNamespaceAndPath("viabedrockutility", "core/entity_overlay");
+        var builder = RenderPipeline.builder(RenderPipelines.ENTITY_SNIPPET)
+                .withLocation(ResourceLocation.fromNamespaceAndPath("viabedrockutility",
+                        "pipeline/entity_overlay_" + key.surface().name().toLowerCase(Locale.ROOT)
+                                + (key.cull() ? "_cull" : "_no_cull")
+                                + (key.depth() ? "_depth" : "_no_depth")
+                                + (key.writeDepth() ? "_write" : "")))
+                .withVertexShader(shader)
+                .withFragmentShader(shader)
+                .withSampler("Sampler1")
+                .withCull(key.cull())
+                .withDepthTestFunction(key.depth() ? DepthTestFunction.LEQUAL_DEPTH_TEST : DepthTestFunction.NO_DEPTH_TEST)
+                .withDepthWrite(key.writeDepth());
+        if (key.surface() != Surface.OPAQUE) builder.withShaderDefine("ALPHA_CUTOUT", 0.1F);
+        if (key.surface() == Surface.BLEND) builder.withBlend(BlendFunction.TRANSLUCENT);
         return builder.build();
     }
 
@@ -83,7 +120,12 @@ public abstract class NoDepthEntityMaterials extends RenderType {
         PIPELINES.values().forEach(event::registerPipeline);
     }
 
-    public static boolean owns(RenderPipeline pipeline) { return PIPELINES.containsValue(pipeline); }
+    public static boolean owns(RenderPipeline pipeline) {
+        return PIPELINES.containsValue(pipeline) || OVERLAY_PIPELINES.containsValue(pipeline);
+    }
 
-    public static void clear() { TYPES.clear(); }
+    public static void clear() {
+        TYPES.clear();
+        OVERLAY_TYPES.clear();
+    }
 }

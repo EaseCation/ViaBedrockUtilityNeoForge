@@ -27,6 +27,8 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.HashMap;
+import org.oryxel.viabedrockutility.renderer.RenderControllerOverlay;
+
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -55,6 +57,8 @@ public class CustomEntityPayloadHandler extends PayloadHandler {
     private Long lastPendingEntityOverflowWarning;
     @Getter(AccessLevel.NONE)
     private final Map<UUID, Map<String, Object>> entityProperties = new HashMap<>();
+    @Getter(AccessLevel.NONE)
+    private Map<String, RenderControllerOverlay> renderOverlays = Map.of();
     private long invalidModelRequests;
     private long unknownModelRequests;
     private String lastModelFailure = "";
@@ -163,6 +167,7 @@ public class CustomEntityPayloadHandler extends PayloadHandler {
         try {
         boolean replacingGeneration = this.packManager != null;
         super.onPackManagerChanged(manager);
+        this.renderOverlays = manager == null ? Map.of() : RenderControllerOverlay.load(manager.getPacks());
         this.cachedCustomEntities.values().forEach(ticker ->
                 ticker.getRenderer().invalidateFrozenMeshes("pack_generation_changed"));
         this.cachedCustomEntities.clear();
@@ -249,7 +254,7 @@ public class CustomEntityPayloadHandler extends PayloadHandler {
 
     CustomEntityTicker createTicker(PackManager manager, EntityDefinitions.EntityDefinition definition, UUID uuid) {
         return new CustomEntityTicker(manager, definition,
-                ViaBedrockUtility.getInstance().isDirectEntityMode() ? uuid : null);
+                ViaBedrockUtility.getInstance().isDirectEntityMode() ? uuid : null, this.renderOverlays);
     }
 
     void playCustomAnimation(UUID id, String animation) {
