@@ -39,6 +39,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
+import java.util.function.LongSupplier;
 import net.neoforged.neoforge.client.event.RenderFrameEvent;
 
 @Getter
@@ -48,14 +49,23 @@ public class CustomEntityPayloadHandler extends PayloadHandler {
     static final int MAX_OPERATIONS_PER_FRAME = 4;
     static final long FRAME_BUDGET_NANOS = 2_000_000L;
     private static final int MAX_PENDING_ENTITY_UUIDS = 4096;
+    // Reserve the first operation for the spawn model; never crowd out the newest reset.
+    private static final int MAX_PENDING_ANIMATIONS = 7;
+    private static final long ANIMATION_TTL = 1_000_000_000L;
+    private static final Set<String> JOINTS = Set.of("head", "body", "leftarm", "rightarm", "leftleg", "rightleg");
+    private record Pending(DirectEntityPayload.EntityMessage message, long at) {}
+    private final LongSupplier clock;
+
+    public CustomEntityPayloadHandler() { this(System::nanoTime); }
+    CustomEntityPayloadHandler(LongSupplier clock) { this.clock = clock; }
     // Without a schema, a missing property must work in both numeric and string expressions.
     private static final Value MISSING_PROPERTY = new Value() {
         @Override public String getAsString() { return ""; }
         @Override public boolean getAsBoolean() { return false; }
     };
-    private final ModelRequestQueue<ModelRequestState, String> modelRequests = new ModelRequestQueue<>(2048, 4096, 8);
+    private final ModelRequestQueue<ModelRequestState, String> modelRequests = new ModelRequestQueue<>(2048, 4096, MAX_PENDING_ANIMATIONS + 1);
     @Getter(AccessLevel.NONE)
-    private final LinkedHashMap<UUID, List<DirectEntityPayload.EntityMessage>> pendingEntityMessages = new LinkedHashMap<>();
+    private final LinkedHashMap<UUID, List<Pending>> pendingEntityMessages = new LinkedHashMap<>();
     @Getter(AccessLevel.NONE)
     private Long lastPendingEntityOverflowWarning;
     @Getter(AccessLevel.NONE)
@@ -77,8 +87,18 @@ public class CustomEntityPayloadHandler extends PayloadHandler {
 
     public void handleDirectEntityMessage(DirectEntityPayload.EntityMessage message, boolean entityPresent) {
         UUID uuid = message.uuid();
+        if (message instanceof DirectEntityPayload.Animate a && (a.animation().isBlank() || a.animation().length() > 1024
+                || a.animation().chars().anyMatch(Character::isISOControl))) return;
         if (!entityPresent) {
-            pendingEntityMessages.computeIfAbsent(uuid, ignored -> new ArrayList<>()).add(message);
+            var held = pendingEntityMessages.computeIfAbsent(uuid, ignored -> new ArrayList<>());
+            if (message instanceof DirectEntityPayload.Animate) {
+                int count = 0;
+                for (int i = held.size()-1; i >= 0; i--) {
+                    if (held.get(i).message() instanceof DirectEntityPayload.Animate && ++count >= MAX_PENDING_ANIMATIONS)
+                        held.remove(i);
+                }
+            }
+            held.add(new Pending(message, clock.getAsLong()));
             if (pendingEntityMessages.size() > MAX_PENDING_ENTITY_UUIDS) {
                 var oldest = pendingEntityMessages.pollFirstEntry();
                 long now = System.nanoTime();
@@ -93,6 +113,7 @@ public class CustomEntityPayloadHandler extends PayloadHandler {
 
         switch (message) {
             case DirectEntityPayload.Model model -> {
+                stopPose(uuid);
                 if (model.identifier().isEmpty()) {
                     modelRequests.forget(uuid);
                     CustomEntityTicker ticker = cachedCustomEntities.remove(uuid);
@@ -118,9 +139,11 @@ public class CustomEntityPayloadHandler extends PayloadHandler {
             case DirectEntityPayload.Animate animate -> {
                 var client = Minecraft.getInstance();
                 var level = client == null ? null : client.level;
-                if (level != null && level.getEntity(uuid) instanceof AbstractClientPlayer player
+                var actor = level == null ? null : level.getEntity(uuid);
+                if (actor != null && actor.getId() != animate.javaId()) return;
+                if (actor instanceof AbstractClientPlayer player
                         && !modelRequests.contains(uuid) && !cachedPlayerRenderers.containsKey(uuid)) {
-                    if (player.getId() == animate.javaId()) playPose(player, animate.animation());
+                    playPose(player, animate.animation());
                 } else handle(new AnimatePayload(uuid, animate.animation()));
             }
         }
@@ -133,14 +156,17 @@ public class CustomEntityPayloadHandler extends PayloadHandler {
         if (clip == null) return;
         float seconds = clip.animation().getAnimationLength();
         if (!(seconds > 0 && seconds <= 60) || Boolean.TRUE.equals(clip.animation().getLoop().getValue())) return;
+        var bones = clip.compiled().boneAnimations().keySet();
+        if (bones.isEmpty() || !JOINTS.containsAll(bones)) return;
         var owners = new HashMap<String, String>();
         for (String bone : clip.compiled().boneAnimations().keySet()) owners.put(bone, "1");
         var host = ViaBedrockUtility.getInstance();
         try {
             var layer = new PlayerPoseLayers.Layer(name, "1", List.of(), owners);
             var program = PlayerPoseLayers.prepareVanilla(host.getConnectionEpoch(), host.getPackGeneration().generation(), layer);
-            stopPose(player.getUUID());
-            directPoses.put(player.getUUID(), new DirectPose(program.acquire(player),
+            var previous = directPoses.get(player.getUUID());
+            var lease = program.replace(player, previous == null ? null : previous.lease());
+            directPoses.put(player.getUUID(), new DirectPose(lease,
                     player.tickCount + (int)Math.ceil(seconds * 20)));
         } catch (IllegalArgumentException | IllegalStateException invalid) {
             ViaBedrockUtilityNeoForge.LOGGER.warn("Cannot bind player pose {}: {}", name, invalid.getMessage());
@@ -173,7 +199,11 @@ public class CustomEntityPayloadHandler extends PayloadHandler {
     public void onClientEntityAdded(UUID uuid) {
         var messages = pendingEntityMessages.remove(uuid);
         if (messages != null) {
-            for (var message : messages) handleDirectEntityMessage(message, true);
+            long now = clock.getAsLong();
+            for (var pending : messages) {
+                if (pending.message() instanceof DirectEntityPayload.Animate && now - pending.at() >= ANIMATION_TTL) continue;
+                handleDirectEntityMessage(pending.message(), true);
+            }
         }
     }
 
@@ -224,6 +254,10 @@ public class CustomEntityPayloadHandler extends PayloadHandler {
         attributionProfiler.push("ec:viabedrockutility/model/resource_rebuild");
         try {
         boolean replacingGeneration = this.packManager != null;
+        if (replacingGeneration) {
+            pendingEntityMessages.values().forEach(list -> list.removeIf(e -> e.message() instanceof DirectEntityPayload.Animate));
+            pendingEntityMessages.values().removeIf(List::isEmpty);
+        }
         super.onPackManagerChanged(manager);
         this.renderOverlays = manager == null ? Map.of() : RenderControllerOverlay.load(manager.getPacks());
         this.cachedCustomEntities.values().forEach(ticker ->

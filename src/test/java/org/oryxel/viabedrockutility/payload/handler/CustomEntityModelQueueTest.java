@@ -25,6 +25,10 @@ class CustomEntityModelQueueTest {
         final List<String> calls = new ArrayList<>();
         final CustomEntityTicker ticker = mock(CustomEntityTicker.class);
         Handler(PackManager packs) {
+            this(packs, System::nanoTime);
+        }
+        Handler(PackManager packs, java.util.function.LongSupplier clock) {
+            super(clock);
             this.packManager = packs;
             when(ticker.getEntityDefinition()).thenReturn(DEF);
             when(ticker.getRenderer()).thenReturn(mock(CustomEntityRenderer.class));
@@ -122,6 +126,40 @@ class CustomEntityModelQueueTest {
         assertSame(handler.ticker, handler.getCachedCustomEntities().get(ID));
         verify(handler.ticker).updateRenderQueries(1, 2, 3);
         verify(handler.ticker).setScale(0.5F);
+    }
+
+    @Test void pendingAnimationExpiryDoesNotRemoveModelOrProperties() throws Exception {
+        var now = new java.util.concurrent.atomic.AtomicLong();
+        Handler h = new Handler(packs(), now::get);
+        h.handleDirectEntityMessage(directModel("test:entity"), false);
+        h.handleDirectEntityMessage(new DirectEntityPayload.Properties(ID, 20, Map.of("ns:tint", .5F)), false);
+        h.handleDirectEntityMessage(new DirectEntityPayload.Animate(ID,20,"late"),false);
+        now.set(1_000_000_000L);
+        h.handleDirectEntityMessage(new DirectEntityPayload.Animate(ID,20,"fresh"),false);
+        h.onClientEntityAdded(ID);
+        h.pumpUntilIdle();
+        assertEquals(List.of("create", "fresh"),h.calls);
+        assertEquals(.5,evaluate(h,"q.property('ns:tint')").getAsNumber());
+    }
+
+    @Test void oldestPendingClipsAreDiscardedWithoutLosingTheSpawnModel() {
+        Handler h = new Handler(packs(), () -> 0L);
+        h.handleDirectEntityMessage(directModel("test:entity"), false);
+        for (int i = 0; i < 12; i++) h.handleDirectEntityMessage(new DirectEntityPayload.Animate(ID,20,"a"+i),false);
+        h.handleDirectEntityMessage(new DirectEntityPayload.Animate(ID,20,"  "),false);
+        h.onClientEntityAdded(ID);
+        h.pumpUntilIdle();
+        assertEquals(List.of("create","a5","a6","a7","a8","a9","a10","a11"), h.calls);
+    }
+
+    @Test void pendingClipsCannotCrossResourceReload() {
+        Handler h = new Handler(packs());
+        h.handleDirectEntityMessage(directModel("test:entity"),false);
+        h.handleDirectEntityMessage(new DirectEntityPayload.Animate(ID,20,"old"),false);
+        h.onPackManagerChanged(packs());
+        h.onClientEntityAdded(ID);
+        h.pumpUntilIdle();
+        assertEquals(List.of("create"),h.calls);
     }
 
     @Test void directPendingOverflowEvictsTheEarliestInsertedUuid() {

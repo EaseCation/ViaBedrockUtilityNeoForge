@@ -140,6 +140,11 @@ public final class PlayerPoseLayers {
         }
 
         public Lease acquire(AbstractClientPlayer player) {
+            return replace(player, null);
+        }
+
+        /** Validate and construct the replacement before retiring the previous owner's pose. */
+        public Lease replace(AbstractClientPlayer player, Lease previous) {
             requireThread();
             if (!current() || Minecraft.getInstance().level != player.level() || player.isRemoved()) {
                 throw new IllegalStateException("Cannot acquire a stale player pose scope");
@@ -147,12 +152,14 @@ public final class PlayerPoseLayers {
             var scopes = ACTIVE.computeIfAbsent(player.getUUID(), ignored -> new ArrayList<>());
             scopes.removeIf(scope -> !scope.current());
             for (Lease scope : scopes) {
+                if (scope == previous) continue;
                 if (overlaps(first, scope.program.first) || overlaps(third, scope.program.third)) {
                     throw new IllegalStateException("Player pose channels already have an owner");
                 }
             }
             Lease lease = new Lease(this, player);
             scopes.add(lease);
+            if (previous != null && previous.player == player) previous.close();
             return lease;
         }
 
