@@ -2,6 +2,9 @@ package org.oryxel.viabedrockutility.payload.handler;
 
 import lombok.Getter;
 import lombok.AccessLevel;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.AbstractClientPlayer;
+import org.oryxel.viabedrockutility.animation.PlayerPoseLayers;
 import net.easecation.bedrockmotion.pack.PackManager;
 import org.oryxel.viabedrockutility.ViaBedrockUtility;
 import org.oryxel.viabedrockutility.entity.CustomEntityTicker;
@@ -57,6 +60,9 @@ public class CustomEntityPayloadHandler extends PayloadHandler {
     private Long lastPendingEntityOverflowWarning;
     @Getter(AccessLevel.NONE)
     private final Map<UUID, Map<String, Object>> entityProperties = new HashMap<>();
+    private record DirectPose(PlayerPoseLayers.Lease lease, int expires) {}
+    @Getter(AccessLevel.NONE)
+    private final Map<UUID, DirectPose> directPoses = new HashMap<>();
     @Getter(AccessLevel.NONE)
     private Map<String, RenderControllerOverlay> renderOverlays = Map.of();
     private long invalidModelRequests;
@@ -109,8 +115,59 @@ public class CustomEntityPayloadHandler extends PayloadHandler {
                     ticker.update();
                 }
             }
-            case DirectEntityPayload.Animate animate -> handle(new AnimatePayload(uuid, animate.animation()));
+            case DirectEntityPayload.Animate animate -> {
+                var client = Minecraft.getInstance();
+                var level = client == null ? null : client.level;
+                if (level != null && level.getEntity(uuid) instanceof AbstractClientPlayer player
+                        && !modelRequests.contains(uuid) && !cachedPlayerRenderers.containsKey(uuid)) {
+                    if (player.getId() == animate.javaId()) playPose(player, animate.animation());
+                } else handle(new AnimatePayload(uuid, animate.animation()));
+            }
         }
+    }
+
+    /** Paper actors without a Bedrock skin keep their native model, equipment and skin. */
+    private void playPose(AbstractClientPlayer player, String name) {
+        if (packManager == null || name.length() > 1024) return;
+        var clip = packManager.getAnimationDefinitions().getAnimations().get(name);
+        if (clip == null) return;
+        float seconds = clip.animation().getAnimationLength();
+        if (!(seconds > 0 && seconds <= 60) || Boolean.TRUE.equals(clip.animation().getLoop().getValue())) return;
+        var owners = new HashMap<String, String>();
+        for (String bone : clip.compiled().boneAnimations().keySet()) owners.put(bone, "1");
+        var host = ViaBedrockUtility.getInstance();
+        try {
+            var layer = new PlayerPoseLayers.Layer(name, "1", List.of(), owners);
+            var program = PlayerPoseLayers.prepareVanilla(host.getConnectionEpoch(), host.getPackGeneration().generation(), layer);
+            stopPose(player.getUUID());
+            directPoses.put(player.getUUID(), new DirectPose(program.acquire(player),
+                    player.tickCount + (int)Math.ceil(seconds * 20)));
+        } catch (IllegalArgumentException | IllegalStateException invalid) {
+            ViaBedrockUtilityNeoForge.LOGGER.warn("Cannot bind player pose {}: {}", name, invalid.getMessage());
+        }
+    }
+
+    private void stopPose(UUID id) {
+        var pose = directPoses.remove(id);
+        if (pose != null) pose.lease().close();
+    }
+
+    private void clearPoses() {
+        directPoses.values().forEach(pose -> pose.lease().close());
+        directPoses.clear();
+    }
+
+    @Override public void tickAnimationOverlays() {
+        super.tickAnimationOverlays();
+        if (directPoses.isEmpty()) return;
+        var level = Minecraft.getInstance().level;
+        directPoses.entrySet().removeIf(entry -> {
+            var pose = entry.getValue();
+            var entity = level == null ? null : level.getEntity(entry.getKey());
+            if (entity != null && pose.lease().isCurrent() && entity.tickCount < pose.expires()) return false;
+            pose.lease().close();
+            return true;
+        });
     }
 
     public void onClientEntityAdded(UUID uuid) {
@@ -162,6 +219,7 @@ public class CustomEntityPayloadHandler extends PayloadHandler {
 
     @Override
     public void onPackManagerChanged(PackManager manager) {
+        clearPoses();
         var attributionProfiler = net.minecraft.util.profiling.Profiler.get();
         attributionProfiler.push("ec:viabedrockutility/model/resource_rebuild");
         try {
@@ -178,6 +236,7 @@ public class CustomEntityPayloadHandler extends PayloadHandler {
 
     @Override
     public void clearCustomEntityModels() {
+        clearPoses();
         pendingEntityMessages.clear();
         entityProperties.clear();
         modelRequests.clear();
@@ -186,6 +245,7 @@ public class CustomEntityPayloadHandler extends PayloadHandler {
 
     @Override
     public void removeCustomEntity(UUID uuid) {
+        stopPose(uuid);
         pendingEntityMessages.remove(uuid);
         entityProperties.remove(uuid);
         modelRequests.forget(uuid);

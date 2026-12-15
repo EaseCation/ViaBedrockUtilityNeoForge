@@ -47,6 +47,13 @@ public final class PlayerPoseLayers {
         return new Program(connection, generation, firstPerson, thirdPerson, parameters);
     }
 
+    /** A single direct clip owns its native joints, not a Bedrock skin's absolute model pivots. */
+    public static Program prepareVanilla(long connection, long generation, Layer thirdPerson) {
+        var program = prepare(connection, generation, null, thirdPerson, Map.of());
+        program.nativeJoints = true;
+        return program;
+    }
+
     @FunctionalInterface public interface PoseSink {
         void set(String bone, double xDegrees, double yDegrees, double zDegrees, double xScale, double yScale, double zScale, boolean entityRelative);
     }
@@ -65,6 +72,7 @@ public final class PlayerPoseLayers {
         private final Prepared first, third;
         private final Map<String, Double> defaults;
         private boolean closed;
+        private boolean nativeJoints;
 
         private Program(long connection, long generation, Layer first, Layer third, Map<String, Double> parameters) {
             this(connection, generation, first, third, parameters, null);
@@ -378,6 +386,22 @@ public final class PlayerPoseLayers {
                     if (entry.getBlendWeight() > 0) entry.animate(model, false);
                 }
                 animator.animate(model, false);
+                if (lease.program.nativeJoints) {
+                    for (ModelPart part : parts) {
+                        // Native skin, armor and held items all consume the same shoulder/hip rotation.
+                        var extra = (IModelPart)(Object)part;
+                        var rotation = extra.viaBedrockUtility$getRotation();
+                        part.xRot = (float)Math.toRadians(rotation.x);
+                        part.yRot = (float)Math.toRadians(rotation.y);
+                        part.zRot = (float)Math.toRadians(rotation.z);
+                        rotation.zero();
+                        var offset = extra.viaBedrockUtility$getOffset();
+                        part.x += offset.x;
+                        part.y += offset.y;
+                        part.z += offset.z;
+                        offset.zero();
+                    }
+                }
             } catch (IOException | RuntimeException error) {
                 for (int i = saved.active.size() - 1; i >= start; i--) saved.active.remove(i).restore();
                 throw error;
