@@ -168,8 +168,16 @@ public record Material(String identifier, String baseIdentifier, MaterialInfo in
                 final boolean noCull = this.states.contains("DisableCulling");
                 // depthFunc Always / DisableDepthTest: see-through surfaces (highlights, x-ray billboards).
                 if (this.ignoresDepth()) {
-                    return NoDepthEntityMaterials.get(texture,
-                            NoDepthEntityMaterials.surface(this.states, this.defines), !noCull);
+                    final NoDepthEntityMaterials.Surface surface = NoDepthEntityMaterials.surface(this.states, this.defines);
+                    if (surface == NoDepthEntityMaterials.Surface.BLEND
+                            && !NoDepthEntityMaterials.isStandardTranslucentBlend(this.blendSrc, this.blendDst)) {
+                        return NoDepthEntityMaterials.getCustom(texture, this);
+                    }
+                    return NoDepthEntityMaterials.get(texture, surface, !noCull);
+                }
+                // Honor DisableDepthWrite and custom blend modes (e.g. additive mutation coats / beams).
+                if (NoDepthEntityMaterials.requiresCustomDepthTestedPipeline(this)) {
+                    return NoDepthEntityMaterials.getCustom(texture, this);
                 }
                 if (this.states.contains("Blending")) {
                     return noCull ? RenderType.entityTranslucent(texture)

@@ -204,7 +204,12 @@ public class CustomEntityRenderer<T extends Entity> extends EntityRenderer<T, Cu
             }
 
             float s = (this.ticker.getScale() != null) ? this.ticker.getScale() : 1.0F;
+            final int lastImmediateIndex = (config.isFrozenMeshEnabled() && this.models.size() > 1)
+                    ? lastImmediateLayerIndex(this.models, this.frozenFailures)
+                    : -1;
+            int modelIndex = 0;
             for (Model model : this.models) {
+                final int currentModelIndex = modelIndex++;
                 matrices.pushPose();
 
                 this.setupTransforms(state, matrices);
@@ -277,10 +282,18 @@ public class CustomEntityRenderer<T extends Entity> extends EntityRenderer<T, Cu
 
                         boolean queuedCachedMesh = false;
                         // uv_anim changes UVs without a pose revision, so it must not be baked into a pose mesh.
-                        if (config.isFrozenMeshEnabled() && model.uvAnim() == null && overlay == null) {
+                        // Layers preceding an immediate-draw layer (e.g. translucent/additive coat or uv_anim)
+                        // must also draw immediately; deferring them to AfterEntities reverses layer order.
+                        if (config.isFrozenMeshEnabled() && model.uvAnim() == null && overlay == null
+                                && currentModelIndex > lastImmediateIndex) {
                             queuedCachedMesh = this.tryQueuePoseMesh(
                                     state, model, renderType, vertexConsumers, effectiveLight, flatLight,
                                     matrices.last().pose());
+                        } else if (currentModelIndex <= lastImmediateIndex) {
+                            FrozenMeshEntry stale = this.frozenEntries.remove(model);
+                            if (stale != null && stale.isValid()) {
+                                FrozenEntityMeshCache.global().remove(stale, "layer_order");
+                            }
                         }
                         if (useFrozenPose) {
                             VbuRenderMetrics.recordFrozenCandidate();
@@ -380,6 +393,40 @@ public class CustomEntityRenderer<T extends Entity> extends EntityRenderer<T, Cu
             this.clearFailuresBeforeQueryRebake = false;
         }
         return false;
+    }
+
+    /**
+     * Returns the index of the last model layer that must be drawn immediately into
+     * {@code vertexConsumers} instead of deferred via {@link FrozenMeshDrawQueue}, or {@code -1}
+     * if all layers are eligible for deferred frozen rendering. Any layer at or before this index
+     * must draw immediately to preserve intra-entity Bedrock render-controller order.
+     */
+    static int lastImmediateLayerIndex(List<Model> models, Map<Model, String> frozenFailures) {
+        for (int i = models.size() - 1; i >= 0; i--) {
+            if (requiresImmediateDraw(models.get(i), frozenFailures)) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    static boolean requiresImmediateDraw(Model model, Map<Model, String> frozenFailures) {
+        if (model.uvAnim() != null || model.overlay() != null) {
+            return true;
+        }
+        if (frozenFailures != null && frozenFailures.containsKey(model)) {
+            return true;
+        }
+        if (model.material() == null || model.material().info() == null) {
+            return false;
+        }
+        Material.MaterialInfo.Variant skinningColor = model.material().info().getVariants().get("skinning_color");
+        if (skinningColor == null) {
+            return false;
+        }
+        return skinningColor.ignoresDepth()
+                || skinningColor.getStates().contains("Blending")
+                || NoDepthEntityMaterials.requiresCustomDepthTestedPipeline(skinningColor);
     }
 
     boolean tryQueuePoseMesh(CustomEntityRenderState state, Model model, RenderType renderType, MultiBufferSource vertexConsumers,
