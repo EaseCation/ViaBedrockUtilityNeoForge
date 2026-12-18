@@ -310,6 +310,9 @@ public class ViaBedrockUtility {
         if (this.payloadHandler != null) {
             this.payloadHandler.resetConnectionState();
         }
+        if (this.cameraPayloadHandler != null) {
+            this.cameraPayloadHandler.resetConnectionState();
+        }
         TextureProcessor.clear();
         net.easecation.beparticle.ParticleManager.INSTANCE
                 .loadDefinitions("viabedrockutility", Map.of());
