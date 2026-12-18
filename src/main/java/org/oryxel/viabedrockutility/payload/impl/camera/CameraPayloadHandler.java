@@ -2,6 +2,8 @@ package org.oryxel.viabedrockutility.payload.impl.camera;
 
 import nakern.be_camera.camera.*;
 import nakern.be_camera.easings.Easings;
+import net.minecraft.client.CameraType;
+import net.minecraft.client.Minecraft;
 import net.minecraft.world.phys.Vec2;
 import net.minecraft.world.phys.Vec3;
 import org.oryxel.viabedrockutility.neoforge.ViaBedrockUtilityNeoForge;
@@ -13,6 +15,21 @@ import java.util.List;
  * Handles camera payloads by calling BECamera API.
  */
 public class CameraPayloadHandler {
+
+    private final CameraPerspectiveController perspectiveController = new CameraPerspectiveController();
+
+    public void resetConnectionState() {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc != null) {
+            if (mc.isSameThread()) {
+                this.perspectiveController.clear();
+            } else {
+                mc.execute(this.perspectiveController::clear);
+            }
+        } else {
+            this.perspectiveController.clear();
+        }
+    }
 
     public void handle(CameraPayload payload) {
         if (payload instanceof CameraInstructionPayload p) {
@@ -52,9 +69,17 @@ public class CameraPayloadHandler {
             }
 
             if (position == null) {
-                if (p.isDefault()) {
-                    // Default preset without position (e.g., first_person/third_person) → clear camera override
+                CameraType targetPerspective = CameraPerspectiveController.resolvePerspectivePreset(
+                        resolvedPreset, CameraPresetManager.INSTANCE::getPresetByName);
+                if (targetPerspective != null) {
                     CameraManager.INSTANCE.clear();
+                    this.perspectiveController.applyForcedPerspective(targetPerspective);
+                    ViaBedrockUtilityNeoForge.LOGGER.debug("[BECamera] Camera perspective set to {} (preset {})",
+                            targetPerspective, resolvedPreset.getName());
+                } else if (p.isDefault()) {
+                    // Default preset without position → clear camera and perspective overrides
+                    CameraManager.INSTANCE.clear();
+                    this.perspectiveController.clear();
                     ViaBedrockUtilityNeoForge.LOGGER.debug("[BECamera] Camera set to default preset {} (no position), clearing override", p.getPresetRuntimeId());
                 } else {
                     ViaBedrockUtilityNeoForge.LOGGER.warn("[BECamera] Camera set instruction has no position (preset {} may not define position)", p.getPresetRuntimeId());
@@ -84,6 +109,7 @@ public class CameraPayloadHandler {
 
         if (p.isHasClear()) {
             CameraManager.INSTANCE.clear();
+            this.perspectiveController.clear();
             ViaBedrockUtilityNeoForge.LOGGER.debug("[BECamera] Camera cleared");
         }
 
