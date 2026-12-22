@@ -37,6 +37,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.SequencedMap;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -70,7 +71,7 @@ public class CustomEntityPayloadHandler extends PayloadHandler {
     @Getter(AccessLevel.NONE)
     private Long lastPendingEntityOverflowWarning;
     @Getter(AccessLevel.NONE)
-    private final Map<UUID, Map<String, Object>> entityProperties = new HashMap<>();
+    private final SequencedMap<UUID, Map<String, Object>> entityProperties = new LinkedHashMap<>();
     private record DirectPose(PlayerPoseLayers.Lease lease, int expires) {}
     @Getter(AccessLevel.NONE)
     private final Map<UUID, DirectPose> directPoses = new HashMap<>();
@@ -233,6 +234,9 @@ public class CustomEntityPayloadHandler extends PayloadHandler {
     private void applyEntityProperties(UUID uuid, Map<String, Object> incoming) {
         if (incoming.isEmpty()) return;
         Map<String, Object> values = entityProperties.computeIfAbsent(uuid, ignored -> new HashMap<>());
+        if (entityProperties.size() > MAX_PENDING_ENTITY_UUIDS) {
+            entityProperties.pollFirstEntry();
+        }
         boolean changed = false;
         for (Map.Entry<String, Object> entry : incoming.entrySet()) {
             changed |= !Objects.equals(values.put(entry.getKey(), entry.getValue()), entry.getValue());
