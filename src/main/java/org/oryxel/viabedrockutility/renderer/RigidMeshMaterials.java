@@ -41,6 +41,7 @@ public final class RigidMeshMaterials {
         RenderPipeline source = accessor.viaBedrockUtility$getRenderPipeline();
         boolean emissiveAlpha = source.getFragmentShader().toString().equals("viabedrockutility:core/entity_emissive_alpha");
         if (FAILED.contains(source) || source.getBlendFunction().isPresent() || source.getStencilTest().isPresent()
+                || !source.isWriteColor()
                 || source.getShaderDefines().flags().contains("APPLY_TEXTURE_MATRIX")
                 || (shaders && !emissiveAlpha)
                 || (!emissiveAlpha && !source.getFragmentShader().toString().equals("minecraft:core/entity"))) return null;

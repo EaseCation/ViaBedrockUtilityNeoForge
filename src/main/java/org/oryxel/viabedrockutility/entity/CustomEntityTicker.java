@@ -466,7 +466,8 @@ public class CustomEntityTicker implements AnimationEventListener {
             var overlay = controller == null ? null : this.renderOverlays.get(controller.identifier());
             this.renderer.getModels().add(new CustomEntityRenderer.Model(model.key(), model.geometryValue(),
                     cModel, texture, evalMaterial(executionScope, controller), controller, visibleBounds,
-                    parsedPV, RenderControllerUvAnim.create(controller), overlay));
+                    parsedPV, RenderControllerUvAnim.create(controller), overlay,
+                    evalBoneMaterialRules(executionScope, controller)));
             this.availableModels.add(model.key());
         }
         this.renderer.getModels().removeIf(model -> !this.availableModels.contains(model.key()));
@@ -596,6 +597,40 @@ public class CustomEntityTicker implements AnimationEventListener {
         } catch (IOException ignored) {}
 
         return DEFAULT_MATERIAL;
+    }
+
+    private List<org.oryxel.viabedrockutility.renderer.EntityBoneMaterialPlanner.BoneMaterialRule> evalBoneMaterialRules(
+            final Scope executionScope, BedrockRenderController controller) {
+        if (controller == null || controller.materialsMap().isEmpty()) {
+            return List.of();
+        }
+        final boolean singleWildcard = controller.materialsMap().size() == 1
+                && controller.materialsMap().containsKey("*");
+        if (singleWildcard) {
+            return List.of();
+        }
+        final Scope materialScope = executionScope.copy();
+        try {
+            materialScope.set("array", this.getArrayBinding(executionScope, controller.materials()));
+        } catch (IOException e) {
+            throw new RuntimeException(e);
+        }
+        final List<org.oryxel.viabedrockutility.renderer.EntityBoneMaterialPlanner.BoneMaterialRule> rules =
+                new ArrayList<>(controller.materialsMap().size());
+        for (Map.Entry<String, String> entry : controller.materialsMap().entrySet()) {
+            Material resolved = DEFAULT_MATERIAL;
+            try {
+                final String materialMapName = MoLangEngine.eval(materialScope, entry.getValue()).getAsString();
+                final String materialName = this.entityDefinition.entityData().getMaterials()
+                        .get(this.inverseMaterialMap.get(materialMapName));
+                if (materialName != null) {
+                    resolved = this.vbuMaterialDefinitions.getMaterial(materialName);
+                }
+            } catch (IOException ignored) {}
+            rules.add(new org.oryxel.viabedrockutility.renderer.EntityBoneMaterialPlanner.BoneMaterialRule(
+                    entry.getKey(), resolved));
+        }
+        return List.copyOf(rules);
     }
 
     private MutableObjectBinding getArrayBinding(final Scope executionScope, final List<BedrockRenderController.Array> arrays) throws IOException {

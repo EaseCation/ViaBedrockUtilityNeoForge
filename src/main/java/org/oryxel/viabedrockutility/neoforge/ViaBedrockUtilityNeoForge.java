@@ -38,6 +38,7 @@ public class ViaBedrockUtilityNeoForge {
 		modEventBus.addListener(ViaBedrockUtility.getInstance()::registerPayloads);
         modEventBus.addListener(org.oryxel.viabedrockutility.attachable.AttachableMaterials::registerPipelines);
         modEventBus.addListener(org.oryxel.viabedrockutility.material.NoDepthEntityMaterials::registerPipelines);
+        modEventBus.addListener((net.neoforged.neoforge.client.event.ConfigureMainRenderTargetEvent event) -> event.enableStencil());
 		// Retire client objects that retain resources or mutable animation state across reload generations.
 		modEventBus.addListener((AddClientReloadListenersEvent event) -> event.addListener(
 				ResourceLocation.fromNamespaceAndPath(MOD_ID, "runtime_caches"),

@@ -9,6 +9,10 @@ import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.resources.ResourceLocation;
 import net.neoforged.neoforge.client.event.RegisterRenderPipelinesEvent;
+import net.neoforged.neoforge.client.stencil.StencilFunction;
+import net.neoforged.neoforge.client.stencil.StencilOperation;
+import net.neoforged.neoforge.client.stencil.StencilPerFaceTest;
+import net.neoforged.neoforge.client.stencil.StencilTest;
 import org.oryxel.viabedrockutility.material.data.Material;
 
 import java.util.Collections;
@@ -23,8 +27,10 @@ import java.util.Set;
  * VBU-owned Bedrock entity render pipelines for material states that vanilla MC entity
  * {@link RenderType} singletons cannot represent:
  * <ul>
- *   <li>No depth test ({@code "depthFunc": "Always"} or {@code DisableDepthTest})</li>
+ *   <li>No depth test ({@code "depthFunc": "Always"} or {@code DisableDepthTest}) or custom {@code depthFunc}</li>
  *   <li>No depth write ({@code DisableDepthWrite})</li>
+ *   <li>No color write ({@code DisableColorWrite})</li>
+ *   <li>Stencil testing / writing ({@code EnableStencilTest}, {@code StencilWrite}, {@code frontFace}/{@code backFace})</li>
  *   <li>Custom Bedrock blend factors ({@code blendSrc} / {@code blendDst}, e.g. additive {@code SourceAlpha / One} or {@code One / One})</li>
  *   <li>Per-frame render-controller {@code overlay_color} compositing</li>
  * </ul>
@@ -40,18 +46,23 @@ public abstract class NoDepthEntityMaterials extends RenderType {
     private record Key(Surface surface, boolean cull) {}
     private record TypeKey(ResourceLocation texture, Surface surface, boolean cull) {}
 
-    private record CustomKey(Surface surface, boolean cull, boolean depth, boolean writeDepth,
-                             boolean alphaCutout, BlendFunction blend) {}
+    private record CustomKey(Surface surface, boolean cull, DepthTestFunction depthFunc, boolean writeDepth,
+                             boolean writeColor, boolean alphaCutout, BlendFunction blend, StencilTest stencil) {}
     private record CustomTypeKey(ResourceLocation texture, CustomKey material) {}
 
-    private record OverlayKey(Surface surface, boolean cull, boolean depth, boolean writeDepth,
-                              boolean alphaCutout, BlendFunction blend) {}
+    private record OverlayKey(Surface surface, boolean cull, DepthTestFunction depthFunc, boolean writeDepth,
+                              boolean writeColor, boolean alphaCutout, BlendFunction blend, StencilTest stencil) {}
     private record OverlayTypeKey(ResourceLocation texture, OverlayKey material) {}
+
+    private record UnmarkKey(boolean cull, int referenceValue, int readMask, int writeMask) {}
+    private record UnmarkTypeKey(ResourceLocation texture, UnmarkKey key) {}
 
     private static final Map<OverlayKey, RenderPipeline> OVERLAY_PIPELINES = new HashMap<>();
     private static final Map<OverlayTypeKey, RenderType> OVERLAY_TYPES = new HashMap<>();
     private static final Map<CustomKey, RenderPipeline> CUSTOM_PIPELINES = new HashMap<>();
     private static final Map<CustomTypeKey, RenderType> CUSTOM_TYPES = new HashMap<>();
+    private static final Map<UnmarkKey, RenderPipeline> UNMARK_PIPELINES = new HashMap<>();
+    private static final Map<UnmarkTypeKey, RenderType> UNMARK_TYPES = new HashMap<>();
     private static final Map<Key, RenderPipeline> PIPELINES = new HashMap<>();
     private static final Map<TypeKey, RenderType> TYPES = new HashMap<>();
     private static final Set<RenderPipeline> OWNED_PIPELINES = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -66,7 +77,8 @@ public abstract class NoDepthEntityMaterials extends RenderType {
         for (boolean cull : new boolean[]{true, false}) {
             for (BlendFunction blend : new BlendFunction[]{
                     BlendFunction.TRANSLUCENT, BlendFunction.LIGHTNING, BlendFunction.ADDITIVE}) {
-                CustomKey key = new CustomKey(Surface.BLEND, cull, true, false, false, blend);
+                CustomKey key = new CustomKey(Surface.BLEND, cull, DepthTestFunction.LEQUAL_DEPTH_TEST,
+                        false, true, false, blend, null);
                 CUSTOM_PIPELINES.put(key, customPipeline(key));
             }
         }
@@ -94,16 +106,20 @@ public abstract class NoDepthEntityMaterials extends RenderType {
                 .withLocation(ResourceLocation.fromNamespaceAndPath("viabedrockutility",
                         "pipeline/entity_custom_" + key.surface().name().toLowerCase(Locale.ROOT)
                                 + (key.cull() ? "_cull" : "_no_cull")
-                                + (key.depth() ? "_depth" : "_no_depth")
-                                + (key.writeDepth() ? "_write" : "_no_write")
+                                + "_" + depthName(key.depthFunc())
+                                + (key.writeDepth() ? "_dw" : "_ndw")
+                                + (key.writeColor() ? "_cw" : "_ncw")
                                 + (key.alphaCutout() ? "_cutout" : "")
-                                + "_" + blendName(key.blend())))
+                                + "_" + blendName(key.blend())
+                                + stencilSuffix(key.stencil())))
                 .withSampler("Sampler1")
                 .withCull(key.cull())
-                .withDepthTestFunction(key.depth() ? DepthTestFunction.LEQUAL_DEPTH_TEST : DepthTestFunction.NO_DEPTH_TEST)
-                .withDepthWrite(key.writeDepth());
+                .withDepthTestFunction(key.depthFunc())
+                .withDepthWrite(key.writeDepth())
+                .withColorWrite(key.writeColor(), key.writeColor());
         if (key.alphaCutout()) builder.withShaderDefine("ALPHA_CUTOUT", 0.1F);
         if (key.blend() != null) builder.withBlend(key.blend());
+        if (key.stencil() != null) builder.withStencilTest(key.stencil());
         RenderPipeline result = builder.build();
         OWNED_PIPELINES.add(result);
         return result;
@@ -127,13 +143,61 @@ public abstract class NoDepthEntityMaterials extends RenderType {
         Set<String> states = material.getStates();
         Set<String> defines = material.getDefines();
         Surface surface = surface(states, defines);
-        boolean depth = !material.ignoresDepth();
-        boolean writeDepth = depth && !states.contains("DisableDepthWrite");
+        DepthTestFunction depthFunc = resolveDepthTestFunction(material.getDepthFunc(), states);
+        boolean writeDepth = depthFunc != DepthTestFunction.NO_DEPTH_TEST && !states.contains("DisableDepthWrite");
+        boolean writeColor = !states.contains("DisableColorWrite");
         boolean alphaCutout = usesAlphaCutout(surface, defines, writeDepth);
         BlendFunction blend = surface == Surface.BLEND
                 ? resolveBlendFunction(material.getBlendSrc(), material.getBlendDst())
                 : null;
-        return new CustomKey(surface, !states.contains("DisableCulling"), depth, writeDepth, alphaCutout, blend);
+        StencilTest stencil = material.toStencilTest().orElse(null);
+        return new CustomKey(surface, !states.contains("DisableCulling"), depthFunc, writeDepth, writeColor,
+                alphaCutout, blend, stencil);
+    }
+
+    /**
+     * Returns a VBU-owned stencil unmark RenderType that zeroes out only pixels currently matching
+     * the mask material's reference value. Uses {@code NO_DEPTH_TEST} so every stencil pixel written
+     * by this entity's mask bone is guaranteed to be cleared even if interior geometry wrote depth.
+     */
+    public static RenderType getStencilUnmark(ResourceLocation texture, Material.MaterialInfo maskMaterial) {
+        StencilTest stencil = maskMaterial.toStencilTest()
+                .orElseThrow(() -> new IllegalArgumentException("Mask material has no stencil state"));
+        UnmarkKey key = new UnmarkKey(maskMaterial.cullsBackFaces(), stencil.referenceValue(),
+                stencil.readMask(), stencil.writeMask());
+        RenderPipeline pipeline = UNMARK_PIPELINES.computeIfAbsent(key, NoDepthEntityMaterials::unmarkPipeline);
+        return UNMARK_TYPES.computeIfAbsent(new UnmarkTypeKey(texture, key), ignored -> create(
+                "vbu_entity_stencil_unmark", 1536, true, false, pipeline,
+                CompositeState.builder().setTextureState(new TextureStateShard(texture, false))
+                        .setLightmapState(LIGHTMAP).setOverlayState(OVERLAY).createCompositeState(true)));
+    }
+
+    public static RenderPipeline stencilUnmarkPipelineFor(Material.MaterialInfo maskMaterial) {
+        StencilTest stencil = maskMaterial.toStencilTest()
+                .orElseThrow(() -> new IllegalArgumentException("Mask material has no stencil state"));
+        UnmarkKey key = new UnmarkKey(maskMaterial.cullsBackFaces(), stencil.referenceValue(),
+                stencil.readMask(), stencil.writeMask());
+        return UNMARK_PIPELINES.computeIfAbsent(key, NoDepthEntityMaterials::unmarkPipeline);
+    }
+
+    private static RenderPipeline unmarkPipeline(UnmarkKey key) {
+        StencilPerFaceTest zeroIfEqual = new StencilPerFaceTest(
+                StencilOperation.KEEP, StencilOperation.KEEP, StencilOperation.ZERO, StencilFunction.EQUAL);
+        StencilTest unmark = new StencilTest(zeroIfEqual, zeroIfEqual,
+                key.readMask(), key.writeMask(), key.referenceValue());
+        RenderPipeline result = RenderPipeline.builder(RenderPipelines.ENTITY_SNIPPET)
+                .withLocation(ResourceLocation.fromNamespaceAndPath("viabedrockutility",
+                        "pipeline/entity_stencil_unmark_" + (key.cull() ? "cull" : "nocull")
+                                + "_r" + key.referenceValue() + "_rm" + key.readMask() + "_wm" + key.writeMask()))
+                .withSampler("Sampler1")
+                .withCull(key.cull())
+                .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+                .withDepthWrite(false)
+                .withColorWrite(false, false)
+                .withStencilTest(unmark)
+                .build();
+        OWNED_PIPELINES.add(result);
+        return result;
     }
 
     public static RenderType getWithOverlay(ResourceLocation texture, Material.MaterialInfo material) {
@@ -154,13 +218,16 @@ public abstract class NoDepthEntityMaterials extends RenderType {
         Set<String> states = material.getStates();
         Set<String> defines = material.getDefines();
         Surface surface = surface(states, defines);
-        boolean depth = !material.ignoresDepth();
-        boolean writeDepth = depth && !states.contains("DisableDepthWrite");
+        DepthTestFunction depthFunc = resolveDepthTestFunction(material.getDepthFunc(), states);
+        boolean writeDepth = depthFunc != DepthTestFunction.NO_DEPTH_TEST && !states.contains("DisableDepthWrite");
+        boolean writeColor = !states.contains("DisableColorWrite");
         boolean alphaCutout = usesAlphaCutout(surface, defines, writeDepth);
         BlendFunction blend = surface == Surface.BLEND
                 ? resolveBlendFunction(material.getBlendSrc(), material.getBlendDst())
                 : null;
-        return new OverlayKey(surface, !states.contains("DisableCulling"), depth, writeDepth, alphaCutout, blend);
+        StencilTest stencil = material.toStencilTest().orElse(null);
+        return new OverlayKey(surface, !states.contains("DisableCulling"), depthFunc, writeDepth, writeColor,
+                alphaCutout, blend, stencil);
     }
 
     private static RenderPipeline overlayPipeline(OverlayKey key) {
@@ -169,18 +236,22 @@ public abstract class NoDepthEntityMaterials extends RenderType {
                 .withLocation(ResourceLocation.fromNamespaceAndPath("viabedrockutility",
                         "pipeline/entity_overlay_" + key.surface().name().toLowerCase(Locale.ROOT)
                                 + (key.cull() ? "_cull" : "_no_cull")
-                                + (key.depth() ? "_depth" : "_no_depth")
-                                + (key.writeDepth() ? "_write" : "")
+                                + "_" + depthName(key.depthFunc())
+                                + (key.writeDepth() ? "_dw" : "_ndw")
+                                + (key.writeColor() ? "_cw" : "_ncw")
                                 + (key.alphaCutout() ? "_cutout" : "")
-                                + "_" + blendName(key.blend())))
+                                + "_" + blendName(key.blend())
+                                + stencilSuffix(key.stencil())))
                 .withVertexShader(shader)
                 .withFragmentShader(shader)
                 .withSampler("Sampler1")
                 .withCull(key.cull())
-                .withDepthTestFunction(key.depth() ? DepthTestFunction.LEQUAL_DEPTH_TEST : DepthTestFunction.NO_DEPTH_TEST)
-                .withDepthWrite(key.writeDepth());
+                .withDepthTestFunction(key.depthFunc())
+                .withDepthWrite(key.writeDepth())
+                .withColorWrite(key.writeColor(), key.writeColor());
         if (key.alphaCutout()) builder.withShaderDefine("ALPHA_CUTOUT", 0.1F);
         if (key.blend() != null) builder.withBlend(key.blend());
+        if (key.stencil() != null) builder.withStencilTest(key.stencil());
         RenderPipeline result = builder.build();
         OWNED_PIPELINES.add(result);
         return result;
@@ -191,13 +262,43 @@ public abstract class NoDepthEntityMaterials extends RenderType {
         return "Always".equalsIgnoreCase(depthFunc) || states.contains("DisableDepthTest");
     }
 
+    /** Resolves Bedrock {@code depthFunc} + {@code DisableDepthTest} into a Blaze3D {@link DepthTestFunction}. */
+    public static DepthTestFunction resolveDepthTestFunction(String depthFunc, Set<String> states) {
+        if (states.contains("DisableDepthTest")) {
+            return DepthTestFunction.NO_DEPTH_TEST;
+        }
+        if (depthFunc == null || depthFunc.isBlank()) {
+            return DepthTestFunction.LEQUAL_DEPTH_TEST;
+        }
+        return switch (depthFunc.trim().toLowerCase(Locale.ROOT)) {
+            case "always" -> DepthTestFunction.NO_DEPTH_TEST;
+            case "equal" -> DepthTestFunction.EQUAL_DEPTH_TEST;
+            case "less" -> DepthTestFunction.LESS_DEPTH_TEST;
+            case "greater" -> DepthTestFunction.GREATER_DEPTH_TEST;
+            case "lessequal", "lequal" -> DepthTestFunction.LEQUAL_DEPTH_TEST;
+            default -> DepthTestFunction.LEQUAL_DEPTH_TEST;
+        };
+    }
+
+    /** True when {@code depthFunc} asks for a non-default depth comparison other than Always/LessEqual. */
+    public static boolean hasCustomDepthFunc(String depthFunc) {
+        if (depthFunc == null || depthFunc.isBlank()) {
+            return false;
+        }
+        String normalized = depthFunc.trim().toLowerCase(Locale.ROOT);
+        return !normalized.equals("lessequal") && !normalized.equals("lequal") && !normalized.equals("always");
+    }
+
     /**
      * True when a depth-tested material needs a VBU-owned pipeline because vanilla MC entity
-     * RenderTypes always write depth and only support standard alpha translucency.
+     * RenderTypes always write color+depth, cannot use stencil tests, and only support standard translucency.
      */
     public static boolean requiresCustomDepthTestedPipeline(Material.MaterialInfo material) {
         Set<String> states = material.getStates();
-        if (states.contains("DisableDepthWrite")) {
+        if (states.contains("DisableDepthWrite")
+                || states.contains("DisableColorWrite")
+                || material.hasStencilState()
+                || hasCustomDepthFunc(material.getDepthFunc())) {
             return true;
         }
         return states.contains("Blending")
@@ -282,6 +383,27 @@ public abstract class NoDepthEntityMaterials extends RenderType {
                 + blend.destColor().name().toLowerCase(Locale.ROOT);
     }
 
+    private static String depthName(DepthTestFunction depth) {
+        return switch (depth) {
+            case NO_DEPTH_TEST -> "always";
+            case EQUAL_DEPTH_TEST -> "equal";
+            case LESS_DEPTH_TEST -> "less";
+            case GREATER_DEPTH_TEST -> "greater";
+            case LEQUAL_DEPTH_TEST -> "lequal";
+        };
+    }
+
+    private static String stencilSuffix(StencilTest stencil) {
+        if (stencil == null) return "";
+        StencilPerFaceTest f = stencil.front();
+        StencilPerFaceTest b = stencil.back();
+        return "_st_r" + stencil.referenceValue()
+                + "_rm" + stencil.readMask()
+                + "_wm" + stencil.writeMask()
+                + "_f" + f.compare().ordinal() + f.fail().ordinal() + f.depthFail().ordinal() + f.pass().ordinal()
+                + "_b" + b.compare().ordinal() + b.fail().ordinal() + b.depthFail().ordinal() + b.pass().ordinal();
+    }
+
     public static Surface surface(Set<String> states, Set<String> defines) {
         if (states.contains("Blending")) return Surface.BLEND;
         return defines.contains("ALPHA_TEST") ? Surface.ALPHA_TEST : Surface.OPAQUE;
@@ -313,5 +435,6 @@ public abstract class NoDepthEntityMaterials extends RenderType {
         TYPES.clear();
         CUSTOM_TYPES.clear();
         OVERLAY_TYPES.clear();
+        UNMARK_TYPES.clear();
     }
 }

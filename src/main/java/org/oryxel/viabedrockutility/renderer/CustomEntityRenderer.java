@@ -251,62 +251,80 @@ public class CustomEntityRenderer<T extends Entity> extends EntityRenderer<T, Cu
                 }
 
                 try {
-                    Material.MaterialInfo.Variant skinningColor = model.material.info().getVariants().get("skinning_color");
-                    RenderControllerOverlay overlay = model.overlay();
-                    int vertexColor = -1;
-                    RenderType renderType;
-                    if (overlay == null) {
-                        renderType = skinningColor.build().apply(model.texture);
-                    } else {
-                        if (frameScope == null) {
+                    if (model.boneMaterialRules() != null && !model.boneMaterialRules().isEmpty()) {
+                        if (frameScope == null && model.overlay() != null) {
                             frameScope = this.buildFrameScope(state);
                             this.ticker.runPreAnimationTask(frameScope);
                         }
-                        vertexColor = overlay.evaluate(frameScope);
-                        renderType = NoDepthEntityMaterials.getWithOverlay(model.texture, skinningColor);
-                    }
-                    if (renderType != null) {
-                        // ignore_lighting / emissive -> render flat & fully bright like Bedrock. FULL_BRIGHT
-                        // maxes the lightmap, but Minecraft's entity shader also applies normal-based
-                        // directional shading (top bright, bottom dark) that the lightmap can't override;
-                        // FlatNormalVertexConsumer forces all normals up to remove it.
-                        boolean flatLight = (model.controller() != null && model.controller().ignoreLighting())
-                                || skinningColor.getDefines().contains("USE_EMISSIVE");
-
-                        int effectiveLight = light;
-                        if (flatLight) {
-                            effectiveLight = LightTexture.FULL_BRIGHT;
-                        } else if (model.controller() != null && model.controller().lightColorMultiplier() != 1.0F) {
-                            effectiveLight = scaleLight(light, model.controller().lightColorMultiplier());
-                        }
-
-                        boolean queuedCachedMesh = false;
-                        // uv_anim changes UVs without a pose revision, so it must not be baked into a pose mesh.
-                        // Layers preceding an immediate-draw layer (e.g. translucent/additive coat or uv_anim)
-                        // must also draw immediately; deferring them to AfterEntities reverses layer order.
-                        if (config.isFrozenMeshEnabled() && model.uvAnim() == null && overlay == null
-                                && currentModelIndex > lastImmediateIndex) {
-                            queuedCachedMesh = this.tryQueuePoseMesh(
-                                    state, model, renderType, vertexConsumers, effectiveLight, flatLight,
-                                    matrices.last().pose());
-                        } else if (currentModelIndex <= lastImmediateIndex) {
-                            FrozenMeshEntry stale = this.frozenEntries.remove(model);
-                            if (stale != null && stale.isValid()) {
-                                FrozenEntityMeshCache.global().remove(stale, "layer_order");
+                        int boneVertexColor = model.overlay() == null ? -1 : model.overlay().evaluate(frameScope);
+                        renderBoneMaterialPasses(state, model, matrices, vertexConsumers, light, boneVertexColor);
+                    } else {
+                        Material.MaterialInfo skinningColor = EntityBoneMaterialPlanner.effectiveInfo(model.material);
+                        RenderControllerOverlay overlay = model.overlay();
+                        int vertexColor = -1;
+                        RenderType renderType = null;
+                        if (skinningColor != null) {
+                            if (overlay == null) {
+                                renderType = skinningColor.build().apply(model.texture);
+                            } else {
+                                if (frameScope == null) {
+                                    frameScope = this.buildFrameScope(state);
+                                    this.ticker.runPreAnimationTask(frameScope);
+                                }
+                                vertexColor = overlay.evaluate(frameScope);
+                                renderType = NoDepthEntityMaterials.getWithOverlay(model.texture, skinningColor);
                             }
                         }
-                        if (useFrozenPose) {
-                            VbuRenderMetrics.recordFrozenCandidate();
-                        }
-                        if (!queuedCachedMesh) {
-                            VertexConsumer vertexConsumer = vertexConsumers.getBuffer(renderType);
-                            if (model.uvAnim() != null) {
-                                vertexConsumer = model.uvAnim().wrap(vertexConsumer);
+                        if (renderType != null) {
+                            boolean flatLight = (model.controller() != null && model.controller().ignoreLighting())
+                                    || skinningColor.getDefines().contains("USE_EMISSIVE");
+
+                            int effectiveLight = light;
+                            if (flatLight) {
+                                effectiveLight = LightTexture.FULL_BRIGHT;
+                            } else if (model.controller() != null && model.controller().lightColorMultiplier() != 1.0F) {
+                                effectiveLight = scaleLight(light, model.controller().lightColorMultiplier());
                             }
-                            // Signal flat normals without wrapping the consumer, preserving Sodium's writer.
-                            VbuCompileScratch.FLAT_NORMAL = flatLight;
-                            model.model.renderToBuffer(
-                                    matrices, vertexConsumer, effectiveLight, state.packedOverlay(), vertexColor);
+
+                            boolean queuedCachedMesh = false;
+                            if (config.isFrozenMeshEnabled() && model.uvAnim() == null && overlay == null
+                                    && currentModelIndex > lastImmediateIndex) {
+                                queuedCachedMesh = this.tryQueuePoseMesh(
+                                        state, model, renderType, vertexConsumers, effectiveLight, flatLight,
+                                        matrices.last().pose());
+                            } else if (currentModelIndex <= lastImmediateIndex) {
+                                FrozenMeshEntry stale = this.frozenEntries.remove(model);
+                                if (stale != null && stale.isValid()) {
+                                    FrozenEntityMeshCache.global().remove(stale, "layer_order");
+                                }
+                            }
+                            if (useFrozenPose) {
+                                VbuRenderMetrics.recordFrozenCandidate();
+                            }
+                            if (!queuedCachedMesh) {
+                                boolean stencilPass = skinningColor.hasStencilState();
+                                boolean irisShadow = stencilPass
+                                        && net.neoforged.fml.ModList.get().isLoaded("iris")
+                                        && org.oryxel.viabedrockutility.renderer.iris.RigidMeshIris.shadow();
+                                if (!irisShadow) {
+                                    try {
+                                        VertexConsumer vertexConsumer = vertexConsumers.getBuffer(renderType);
+                                        if (model.uvAnim() != null) {
+                                            vertexConsumer = model.uvAnim().wrap(vertexConsumer);
+                                        }
+                                        VbuCompileScratch.FLAT_NORMAL = flatLight;
+                                        model.model.renderToBuffer(
+                                                matrices, vertexConsumer, effectiveLight, state.packedOverlay(), vertexColor);
+                                        if (stencilPass && vertexConsumers instanceof MultiBufferSource.BufferSource bufferSource) {
+                                            bufferSource.endBatch(renderType);
+                                        }
+                                    } finally {
+                                        if (stencilPass) {
+                                            org.oryxel.viabedrockutility.material.StencilStateGuard.restoreDefault();
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 } catch (StackOverflowError soe) {
@@ -410,6 +428,90 @@ public class CustomEntityRenderer<T extends Entity> extends EntityRenderer<T, Cu
         return -1;
     }
 
+    private void renderBoneMaterialPasses(CustomEntityRenderState state, Model model,
+                                          PoseStack matrices, MultiBufferSource vertexConsumers,
+                                          int light, int vertexColor) {
+        List<EntityBoneMaterialPlanner.PlannedBonePass> passes =
+                EntityBoneMaterialPlanner.planPasses(model.boneMaterialRules(), model.model().root());
+        if (passes.isEmpty()) {
+            return;
+        }
+        boolean anyStencil = passes.stream().anyMatch(EntityBoneMaterialPlanner.PlannedBonePass::hasStencil);
+        boolean irisShadow = anyStencil
+                && net.neoforged.fml.ModList.get().isLoaded("iris")
+                && org.oryxel.viabedrockutility.renderer.iris.RigidMeshIris.shadow();
+        List<EntityBoneMaterialPlanner.PlannedBonePass> stencilWriters = anyStencil && !irisShadow
+                ? passes.stream().filter(EntityBoneMaterialPlanner.PlannedBonePass::writesStencil).toList()
+                : List.of();
+        List<net.minecraft.client.model.geom.ModelPart> allParts = model.model().allParts();
+        boolean[] savedSkip = new boolean[allParts.size()];
+        for (int i = 0; i < allParts.size(); i++) {
+            savedSkip[i] = allParts.get(i).skipDraw;
+        }
+        try {
+            for (EntityBoneMaterialPlanner.PlannedBonePass pass : passes) {
+                if (irisShadow && pass.hasStencil()) {
+                    continue;
+                }
+                Material.MaterialInfo info = EntityBoneMaterialPlanner.effectiveInfo(pass.material());
+                if (info == null) {
+                    continue;
+                }
+                RenderType passType = model.overlay() == null
+                        ? info.build().apply(model.texture())
+                        : NoDepthEntityMaterials.getWithOverlay(model.texture(), info);
+                if (passType == null) {
+                    continue;
+                }
+                boolean flatLight = (model.controller() != null && model.controller().ignoreLighting())
+                        || info.getDefines().contains("USE_EMISSIVE");
+                int effectiveLight = flatLight ? LightTexture.FULL_BRIGHT
+                        : (model.controller() != null && model.controller().lightColorMultiplier() != 1.0F
+                        ? scaleLight(light, model.controller().lightColorMultiplier()) : light);
+
+                for (int i = 0; i < allParts.size(); i++) {
+                    var part = allParts.get(i);
+                    part.skipDraw = savedSkip[i] || !pass.includedParts().contains(part);
+                }
+                VertexConsumer consumer = vertexConsumers.getBuffer(passType);
+                if (model.uvAnim() != null) {
+                    consumer = model.uvAnim().wrap(consumer);
+                }
+                VbuCompileScratch.FLAT_NORMAL = flatLight;
+                model.model().renderToBuffer(matrices, consumer, effectiveLight, state.packedOverlay(), vertexColor);
+                if (anyStencil && vertexConsumers instanceof MultiBufferSource.BufferSource bufferSource) {
+                    bufferSource.endBatch(passType);
+                }
+            }
+            if (!stencilWriters.isEmpty() && vertexConsumers instanceof MultiBufferSource.BufferSource bufferSource) {
+                for (EntityBoneMaterialPlanner.PlannedBonePass writer : stencilWriters) {
+                    Material.MaterialInfo info = EntityBoneMaterialPlanner.effectiveInfo(writer.material());
+                    if (info == null) {
+                        continue;
+                    }
+                    RenderType unmarkType = NoDepthEntityMaterials.getStencilUnmark(model.texture(), info);
+                    for (int i = 0; i < allParts.size(); i++) {
+                        var part = allParts.get(i);
+                        part.skipDraw = savedSkip[i] || !writer.includedParts().contains(part);
+                    }
+                    VertexConsumer consumer = bufferSource.getBuffer(unmarkType);
+                    VbuCompileScratch.FLAT_NORMAL = false;
+                    model.model().renderToBuffer(matrices, consumer, LightTexture.FULL_BRIGHT,
+                            state.packedOverlay(), -1);
+                    bufferSource.endBatch(unmarkType);
+                }
+            }
+        } finally {
+            VbuCompileScratch.FLAT_NORMAL = false;
+            for (int i = 0; i < allParts.size(); i++) {
+                allParts.get(i).skipDraw = savedSkip[i];
+            }
+            if (anyStencil) {
+                org.oryxel.viabedrockutility.material.StencilStateGuard.restoreDefault();
+            }
+        }
+    }
+
     static boolean requiresImmediateDraw(Model model, Map<Model, String> frozenFailures) {
         if (model.uvAnim() != null || model.overlay() != null) {
             return true;
@@ -417,10 +519,20 @@ public class CustomEntityRenderer<T extends Entity> extends EntityRenderer<T, Cu
         if (frozenFailures != null && frozenFailures.containsKey(model)) {
             return true;
         }
+        if (model.boneMaterialRules() != null && !model.boneMaterialRules().isEmpty()) {
+            for (EntityBoneMaterialPlanner.BoneMaterialRule rule : model.boneMaterialRules()) {
+                Material.MaterialInfo info = EntityBoneMaterialPlanner.effectiveInfo(rule.material());
+                if (info != null && (info.ignoresDepth()
+                        || info.getStates().contains("Blending")
+                        || NoDepthEntityMaterials.requiresCustomDepthTestedPipeline(info))) {
+                    return true;
+                }
+            }
+        }
         if (model.material() == null || model.material().info() == null) {
             return false;
         }
-        Material.MaterialInfo.Variant skinningColor = model.material().info().getVariants().get("skinning_color");
+        Material.MaterialInfo skinningColor = EntityBoneMaterialPlanner.effectiveInfo(model.material());
         if (skinningColor == null) {
             return false;
         }
@@ -883,7 +995,15 @@ public class CustomEntityRenderer<T extends Entity> extends EntityRenderer<T, Cu
      */
     public record Model(String key, String geometry, CustomEntityModel<CustomEntityRenderState> model, ResourceLocation texture, Material material, BedrockRenderController controller,
                         net.easecation.bedrockmotion.pack.definitions.VisibleBounds visibleBounds,
-                        Map<String, Object> parsedPartVisibility, RenderControllerUvAnim uvAnim, RenderControllerOverlay overlay) {
+                        Map<String, Object> parsedPartVisibility, RenderControllerUvAnim uvAnim, RenderControllerOverlay overlay,
+                        List<EntityBoneMaterialPlanner.BoneMaterialRule> boneMaterialRules) {
+        public Model(String key, String geometry, CustomEntityModel<CustomEntityRenderState> model, ResourceLocation texture,
+                     Material material, BedrockRenderController controller,
+                     net.easecation.bedrockmotion.pack.definitions.VisibleBounds visibleBounds,
+                     Map<String, Object> parsedPartVisibility, RenderControllerUvAnim uvAnim, RenderControllerOverlay overlay) {
+            this(key, geometry, model, texture, material, controller, visibleBounds,
+                    parsedPartVisibility, uvAnim, overlay, List.of());
+        }
     }
 
     @Getter
