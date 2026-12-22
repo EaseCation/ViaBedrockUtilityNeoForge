@@ -23,6 +23,9 @@ import org.oryxel.viabedrockutility.util.EnumUtil;
 
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.UUID;
 
 @RequiredArgsConstructor
 @Getter
@@ -253,6 +256,60 @@ public class BasePayload implements CustomPacketPayload {
                             lockRotation == 1, rotationOffsetDegrees);
                 }
                 throw new DecoderException("Invalid custom seat offset action: " + action);
+            }
+
+            case ENTITY_PROPERTIES -> {
+                if (buf.readableBytes() < 2 * Long.BYTES + Integer.BYTES) {
+                    throw new DecoderException("Truncated entity properties payload header");
+                }
+                final UUID entityUuid = buf.readUUID();
+                final int count = buf.readInt();
+                if (count < 0 || count > 256 || count > buf.readableBytes() / 6) {
+                    throw new DecoderException("Invalid entity properties count: " + count);
+                }
+                final Map<String, Object> values = new LinkedHashMap<>();
+                for (int i = 0; i < count; i++) {
+                    final String name = readString(buf, MAX_IDENTIFIER_BYTES, "entity property name");
+                    if (buf.readableBytes() < 1) {
+                        throw new DecoderException("Missing entity property type for " + name);
+                    }
+                    final int valueType = buf.readUnsignedByte();
+                    final Object value = switch (valueType) {
+                        case 0 -> {
+                            if (buf.readableBytes() < 1) {
+                                throw new DecoderException("Truncated boolean entity property: " + name);
+                            }
+                            final int flag = buf.readUnsignedByte();
+                            if (flag > 1) {
+                                throw new DecoderException("Invalid boolean entity property: " + flag);
+                            }
+                            yield flag == 1;
+                        }
+                        case 1 -> {
+                            if (buf.readableBytes() < Integer.BYTES) {
+                                throw new DecoderException("Truncated int entity property: " + name);
+                            }
+                            yield buf.readInt();
+                        }
+                        case 2 -> {
+                            if (buf.readableBytes() < Float.BYTES) {
+                                throw new DecoderException("Truncated float entity property: " + name);
+                            }
+                            final float number = buf.readFloat();
+                            if (!Float.isFinite(number)) {
+                                throw new DecoderException("Non-finite float entity property: " + name);
+                            }
+                            yield number;
+                        }
+                        case 3 -> readString(buf, MAX_IDENTIFIER_BYTES, "entity property value");
+                        default -> throw new DecoderException("Unknown entity property type: " + valueType);
+                    };
+                    values.put(name, value);
+                }
+                if (buf.isReadable()) {
+                    throw new DecoderException("Trailing bytes in entity properties payload: " + buf.readableBytes());
+                }
+                return new EntityPropertiesPayload(entityUuid, Map.copyOf(values));
             }
 
             default -> throw new IllegalStateException("Unexpected value: " + PayloadType.values()[type]);

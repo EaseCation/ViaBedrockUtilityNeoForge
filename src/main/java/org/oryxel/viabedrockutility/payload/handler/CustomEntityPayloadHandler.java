@@ -17,6 +17,7 @@ import org.oryxel.viabedrockutility.payload.PayloadHandler;
 import org.oryxel.viabedrockutility.payload.BasePayload;
 import org.oryxel.viabedrockutility.payload.impl.entity.AnimatePayload;
 import org.oryxel.viabedrockutility.payload.impl.entity.DirectEntityPayload;
+import org.oryxel.viabedrockutility.payload.impl.entity.EntityPropertiesPayload;
 import org.oryxel.viabedrockutility.payload.impl.entity.ModelRequestPayload;
 import org.oryxel.viabedrockutility.payload.impl.player.PlayerAnimatePayload;
 import org.oryxel.viabedrockutility.renderer.CustomPlayerRenderer;
@@ -123,19 +124,7 @@ public class CustomEntityPayloadHandler extends PayloadHandler {
                             model.markVariant(), model.skinId(), model.scale(), uuid));
                 }
             }
-            case DirectEntityPayload.Properties properties -> {
-                if (properties.values().isEmpty()) return;
-                Map<String, Object> values = entityProperties.computeIfAbsent(uuid, ignored -> new HashMap<>());
-                boolean changed = false;
-                for (var entry : properties.values().entrySet()) {
-                    changed |= !Objects.equals(values.put(entry.getKey(), entry.getValue()), entry.getValue());
-                }
-                CustomEntityTicker ticker = cachedCustomEntities.get(uuid);
-                if (changed && ticker != null) {
-                    ticker.getRenderer().requestAnimationRefresh();
-                    ticker.update();
-                }
-            }
+            case DirectEntityPayload.Properties properties -> applyEntityProperties(uuid, properties.values());
             case DirectEntityPayload.Animate animate -> {
                 var client = Minecraft.getInstance();
                 var level = client == null ? null : client.level;
@@ -230,6 +219,28 @@ public class CustomEntityPayloadHandler extends PayloadHandler {
             handle(animation);
         } else {
             super.handle(payload);
+        }
+    }
+
+    @Override
+    public void handle(EntityPropertiesPayload payload) {
+        if (payload.getEntityUuid() == null || payload.getValues() == null || payload.getValues().isEmpty()) {
+            return;
+        }
+        applyEntityProperties(payload.getEntityUuid(), payload.getValues());
+    }
+
+    private void applyEntityProperties(UUID uuid, Map<String, Object> incoming) {
+        if (incoming.isEmpty()) return;
+        Map<String, Object> values = entityProperties.computeIfAbsent(uuid, ignored -> new HashMap<>());
+        boolean changed = false;
+        for (Map.Entry<String, Object> entry : incoming.entrySet()) {
+            changed |= !Objects.equals(values.put(entry.getKey(), entry.getValue()), entry.getValue());
+        }
+        CustomEntityTicker ticker = cachedCustomEntities.get(uuid);
+        if (changed && ticker != null) {
+            ticker.getRenderer().requestAnimationRefresh();
+            ticker.update();
         }
     }
 
@@ -347,8 +358,7 @@ public class CustomEntityPayloadHandler extends PayloadHandler {
     }
 
     CustomEntityTicker createTicker(PackManager manager, EntityDefinitions.EntityDefinition definition, UUID uuid) {
-        return new CustomEntityTicker(manager, definition,
-                ViaBedrockUtility.getInstance().isDirectEntityMode() ? uuid : null, this.renderOverlays);
+        return new CustomEntityTicker(manager, definition, uuid, this.renderOverlays);
     }
 
     void playCustomAnimation(UUID id, String animation) {

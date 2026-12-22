@@ -784,6 +784,8 @@ public class CustomEntityRenderer<T extends Entity> extends EntityRenderer<T, Cu
         final double cameraHorizontalDist = Math.sqrt(cdx * cdx + cdz * cdz);
         state.setRotationToCameraX(-(float) Math.toDegrees(Math.atan2(cdy, cameraHorizontalDist)));
         state.setRotationToCameraY(-(float) (Math.toDegrees(Math.atan2(cdx, cdz)) + state.bodyYaw - 180.0));
+        state.setCameraRotationX(camera.getXRot());
+        state.setCameraRotationY(camera.getYRot());
 
         state.setDistanceFromCamera(Math.sqrt(cdx * cdx + cdy * cdy + cdz * cdz));
     }
@@ -837,6 +839,12 @@ public class CustomEntityRenderer<T extends Entity> extends EntityRenderer<T, Cu
         queryBinding.setFunction("rotation_to_camera", (double arg) -> {
             if ((int) arg == 0) return (double) state.getRotationToCameraX();
             if ((int) arg == 1) return (double) state.getRotationToCameraY();
+            return 0.0;
+        });
+        queryBinding.setFunction("camera_rotation", (double arg) -> {
+            int axis = (int) arg;
+            if (axis == 0) return (double) state.getCameraRotationX();
+            if (axis == 1) return (double) state.getCameraRotationY();
             return 0.0;
         });
 
@@ -915,6 +923,10 @@ public class CustomEntityRenderer<T extends Entity> extends EntityRenderer<T, Cu
         private float rotationToCameraX;
         @Setter
         private float rotationToCameraY;
+        @Setter
+        private float cameraRotationX;
+        @Setter
+        private float cameraRotationY;
         @Setter
         private float targetXRotation;
         @Setter
