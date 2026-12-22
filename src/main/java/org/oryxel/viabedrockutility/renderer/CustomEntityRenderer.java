@@ -104,6 +104,18 @@ public class CustomEntityRenderer<T extends Entity> extends EntityRenderer<T, Cu
     private float cachedOffsetY = 1.0f;
 
     private final CustomEntityTicker ticker;
+    /** Dedicated immediate buffer source for stencil passes (bypasses Iris FullyBufferedMultiBufferSource batching). */
+    private static MultiBufferSource.BufferSource stencilImmediate;
+
+    private static MultiBufferSource.BufferSource getStencilImmediate() {
+        MultiBufferSource.BufferSource bs = stencilImmediate;
+        if (bs == null) {
+            bs = MultiBufferSource.immediate(new com.mojang.blaze3d.vertex.ByteBufferBuilder(65536));
+            stencilImmediate = bs;
+        }
+        return bs;
+    }
+
     private final List<Model> models;
 
     // Bedrock-style head/body rotation simulation (per-entity)
@@ -308,15 +320,18 @@ public class CustomEntityRenderer<T extends Entity> extends EntityRenderer<T, Cu
                                         && org.oryxel.viabedrockutility.renderer.iris.RigidMeshIris.shadow();
                                 if (!irisShadow) {
                                     try {
-                                        VertexConsumer vertexConsumer = vertexConsumers.getBuffer(renderType);
+                                        MultiBufferSource.BufferSource activeBuffer = stencilPass
+                                                ? (vertexConsumers instanceof MultiBufferSource.BufferSource bs ? bs : getStencilImmediate())
+                                                : null;
+                                        VertexConsumer vertexConsumer = (activeBuffer != null ? activeBuffer : vertexConsumers).getBuffer(renderType);
                                         if (model.uvAnim() != null) {
                                             vertexConsumer = model.uvAnim().wrap(vertexConsumer);
                                         }
                                         VbuCompileScratch.FLAT_NORMAL = flatLight;
                                         model.model.renderToBuffer(
                                                 matrices, vertexConsumer, effectiveLight, state.packedOverlay(), vertexColor);
-                                        if (stencilPass && vertexConsumers instanceof MultiBufferSource.BufferSource bufferSource) {
-                                            bufferSource.endBatch(renderType);
+                                        if (activeBuffer != null) {
+                                            activeBuffer.endBatch(renderType);
                                         }
                                     } finally {
                                         if (stencilPass) {
@@ -473,17 +488,22 @@ public class CustomEntityRenderer<T extends Entity> extends EntityRenderer<T, Cu
                     var part = allParts.get(i);
                     part.skipDraw = savedSkip[i] || !pass.includedParts().contains(part);
                 }
-                VertexConsumer consumer = vertexConsumers.getBuffer(passType);
+                MultiBufferSource.BufferSource stencilBuffer = anyStencil
+                        ? (vertexConsumers instanceof MultiBufferSource.BufferSource bs ? bs : getStencilImmediate())
+                        : null;
+                VertexConsumer consumer = (stencilBuffer != null ? stencilBuffer : vertexConsumers).getBuffer(passType);
                 if (model.uvAnim() != null) {
                     consumer = model.uvAnim().wrap(consumer);
                 }
                 VbuCompileScratch.FLAT_NORMAL = flatLight;
                 model.model().renderToBuffer(matrices, consumer, effectiveLight, state.packedOverlay(), vertexColor);
-                if (anyStencil && vertexConsumers instanceof MultiBufferSource.BufferSource bufferSource) {
-                    bufferSource.endBatch(passType);
+                if (stencilBuffer != null) {
+                    stencilBuffer.endBatch(passType);
                 }
             }
-            if (!stencilWriters.isEmpty() && vertexConsumers instanceof MultiBufferSource.BufferSource bufferSource) {
+            if (!stencilWriters.isEmpty()) {
+                MultiBufferSource.BufferSource unmarkBuffer =
+                        vertexConsumers instanceof MultiBufferSource.BufferSource bs ? bs : getStencilImmediate();
                 for (EntityBoneMaterialPlanner.PlannedBonePass writer : stencilWriters) {
                     Material.MaterialInfo info = EntityBoneMaterialPlanner.effectiveInfo(writer.material());
                     if (info == null) {
@@ -494,11 +514,11 @@ public class CustomEntityRenderer<T extends Entity> extends EntityRenderer<T, Cu
                         var part = allParts.get(i);
                         part.skipDraw = savedSkip[i] || !writer.includedParts().contains(part);
                     }
-                    VertexConsumer consumer = bufferSource.getBuffer(unmarkType);
+                    VertexConsumer consumer = unmarkBuffer.getBuffer(unmarkType);
                     VbuCompileScratch.FLAT_NORMAL = false;
                     model.model().renderToBuffer(matrices, consumer, LightTexture.FULL_BRIGHT,
                             state.packedOverlay(), -1);
-                    bufferSource.endBatch(unmarkType);
+                    unmarkBuffer.endBatch(unmarkType);
                 }
             }
         } finally {
