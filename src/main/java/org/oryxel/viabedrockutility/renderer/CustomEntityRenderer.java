@@ -353,7 +353,7 @@ public class CustomEntityRenderer<T extends Entity> extends EntityRenderer<T, Cu
                 } catch (Exception e) {
                     if (!this.renderFailureReported) {
                         this.renderFailureReported = true;
-                        ViaBedrockUtilityNeoForge.LOGGER.debug(
+                        ViaBedrockUtilityNeoForge.LOGGER.warn(
                                 "[Render] Error rendering model key={}, texture={}",
                                 model.key(), model.texture(), e);
                     }
@@ -443,6 +443,25 @@ public class CustomEntityRenderer<T extends Entity> extends EntityRenderer<T, Cu
         return -1;
     }
 
+    private static java.util.Set<net.minecraft.client.model.geom.ModelPart> withCubeGroupParents(
+            java.util.List<net.minecraft.client.model.geom.ModelPart> allParts,
+            java.util.Set<net.minecraft.client.model.geom.ModelPart> included) {
+        java.util.Set<net.minecraft.client.model.geom.ModelPart> keep =
+                java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        keep.addAll(included);
+        for (net.minecraft.client.model.geom.ModelPart part : allParts) {
+            var ext = (org.oryxel.viabedrockutility.mixin.interfaces.IModelPart) (Object) part;
+            for (net.minecraft.client.model.geom.ModelPart child : ext.viaBedrockUtility$getChildren().values()) {
+                var childExt = (org.oryxel.viabedrockutility.mixin.interfaces.IModelPart) (Object) child;
+                if (childExt.viaBedrockUtility$isCubeGroup() && included.contains(child)) {
+                    keep.add(part);
+                    break;
+                }
+            }
+        }
+        return keep;
+    }
+
     private void renderBoneMaterialPasses(CustomEntityRenderState state, Model model,
                                           PoseStack matrices, MultiBufferSource vertexConsumers,
                                           int light, int vertexColor) {
@@ -484,9 +503,11 @@ public class CustomEntityRenderer<T extends Entity> extends EntityRenderer<T, Cu
                         : (model.controller() != null && model.controller().lightColorMultiplier() != 1.0F
                         ? scaleLight(light, model.controller().lightColorMultiplier()) : light);
 
+                java.util.Set<net.minecraft.client.model.geom.ModelPart> keepDraw =
+                        withCubeGroupParents(allParts, pass.includedParts());
                 for (int i = 0; i < allParts.size(); i++) {
                     var part = allParts.get(i);
-                    part.skipDraw = savedSkip[i] || !pass.includedParts().contains(part);
+                    part.skipDraw = savedSkip[i] || !keepDraw.contains(part);
                 }
                 MultiBufferSource.BufferSource stencilBuffer = anyStencil
                         ? (vertexConsumers instanceof MultiBufferSource.BufferSource bs ? bs : getStencilImmediate())
@@ -510,9 +531,11 @@ public class CustomEntityRenderer<T extends Entity> extends EntityRenderer<T, Cu
                         continue;
                     }
                     RenderType unmarkType = NoDepthEntityMaterials.getStencilUnmark(model.texture(), info);
+                    java.util.Set<net.minecraft.client.model.geom.ModelPart> keepWriter =
+                            withCubeGroupParents(allParts, writer.includedParts());
                     for (int i = 0; i < allParts.size(); i++) {
                         var part = allParts.get(i);
-                        part.skipDraw = savedSkip[i] || !writer.includedParts().contains(part);
+                        part.skipDraw = savedSkip[i] || !keepWriter.contains(part);
                     }
                     VertexConsumer consumer = unmarkBuffer.getBuffer(unmarkType);
                     VbuCompileScratch.FLAT_NORMAL = false;
