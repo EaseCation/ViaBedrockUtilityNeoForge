@@ -29,6 +29,7 @@ import org.oryxel.viabedrockutility.payload.impl.entity.AnimatePayload;
 import org.oryxel.viabedrockutility.payload.impl.entity.ModelRequestPayload;
 import org.oryxel.viabedrockutility.payload.impl.entity.CustomEntityMotionPayload;
 import org.oryxel.viabedrockutility.payload.impl.entity.CustomSeatOffsetPayload;
+import org.oryxel.viabedrockutility.payload.impl.entity.EntityPropertiesPayload;
 import org.oryxel.viabedrockutility.payload.impl.skin.BaseSkinPayload;
 import org.oryxel.viabedrockutility.payload.impl.skin.CapeDataPayload;
 import org.oryxel.viabedrockutility.payload.impl.skin.SkinAnimationDataPayload;
@@ -243,6 +244,11 @@ public class PayloadHandler {
             handleCustomSeatOffset(seatOffset);
             return;
         }
+        // 实体属性不依赖资源包加载，立即缓存供后续模型和动画读取。
+        if (payload instanceof EntityPropertiesPayload entityProperties) {
+            handle(entityProperties);
+            return;
+        }
         // 能力确认与瞬移不依赖资源包加载，不能排队后重放过时的位置。
         if (payload instanceof CustomEntityMotionPayload motion) {
             if (motion.getAction() == CustomEntityMotionPayload.ENABLE) {
@@ -396,6 +402,9 @@ public class PayloadHandler {
     }
 
     public void handle(final ModelRequestPayload payload) {}
+
+    public void handle(final EntityPropertiesPayload payload) {
+    }
 
     public void handle(final AnimatePayload payload) {}
 
