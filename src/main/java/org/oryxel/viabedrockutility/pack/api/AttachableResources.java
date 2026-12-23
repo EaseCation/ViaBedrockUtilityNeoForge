@@ -3,6 +3,7 @@ package org.oryxel.viabedrockutility.pack.api;
 import net.minecraft.client.Minecraft;
 import net.easecation.bedrockmotion.pack.PackManager;
 import org.oryxel.viabedrockutility.ViaBedrockUtility;
+import org.oryxel.viabedrockutility.attachable.AttachableItems;
 import org.oryxel.viabedrockutility.pack.processor.TextureProcessor;
 import java.util.*;
 
@@ -15,7 +16,7 @@ public final class AttachableResources {
     public static Receipt prepare(long connection,long generation,String item) {
         if(!Minecraft.getInstance().isSameThread())throw new IllegalStateException("Attachable preparation requires client thread");
         var packs=current(connection,generation);
-        var candidates=packs.getAttachableDefinitions().candidatesFor(Objects.requireNonNull(item));
+        var candidates=AttachableItems.candidates(packs.getAttachableDefinitions(),Objects.requireNonNull(item));
         if(candidates.isEmpty())throw new IllegalArgumentException("No native attachable for item: "+item);
         Set<String> geometries=new HashSet<>(),animations=new HashSet<>(),textures=new LinkedHashSet<>();
         for(var candidate:candidates) {

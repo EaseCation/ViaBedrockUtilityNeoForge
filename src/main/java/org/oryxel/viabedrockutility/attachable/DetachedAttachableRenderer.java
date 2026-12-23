@@ -39,7 +39,7 @@ final class DetachedAttachableRenderer {
             return false;
         }
         final List<AttachableDefinitions.AttachableDefinition> candidates =
-                packs.getAttachableDefinitions().candidatesFor(item.itemIdentifier().toString());
+                AttachableItems.candidates(packs.getAttachableDefinitions(), item.itemIdentifier().toString());
         if (candidates.isEmpty()) {
             return false;
         }
@@ -69,7 +69,8 @@ final class DetachedAttachableRenderer {
                 detachedBounds(packs, geometryName, geometry)));
         final ResourceLocation texture = ResourceLocation.parse(textureName.toLowerCase(Locale.ROOT));
         final String material = defaultValue(definition.data().getMaterials());
-        final RenderType renderType = material != null && material.toLowerCase(Locale.ROOT).contains("blend")
+        final RenderType renderType = "entity_emissive".equalsIgnoreCase(material)
+                ? AttachableMaterials.emissiveAlpha(texture, false) : material != null && material.toLowerCase(Locale.ROOT).contains("blend")
                 ? RenderType.entityTranslucent(texture) : RenderType.entityCutoutNoCull(texture);
 
         poses.pushPose();

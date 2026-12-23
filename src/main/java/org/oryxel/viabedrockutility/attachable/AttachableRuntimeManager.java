@@ -89,6 +89,7 @@ public final class AttachableRuntimeManager {
         FirstPersonSkinLayers.tick();
         FirstPersonViewSpace.tick();
         AttachableSurfaces.tick();
+        AttachableTints.tick();
         AttachablePoseLayers.tick();
         AttachableWorldPoses.tick();
         final Minecraft minecraft = Minecraft.getInstance();
@@ -217,7 +218,7 @@ public final class AttachableRuntimeManager {
             return;
         }
         final Set<ResourceLocation> next = new LinkedHashSet<>();
-        for (String rawIdentifier : packs.getAttachableDefinitions().getItemCandidates().keySet()) {
+        for (String rawIdentifier : AttachableItems.itemIdentifiers(packs.getAttachableDefinitions())) {
             try {
                 next.add(ResourceLocation.parse(rawIdentifier));
             } catch (RuntimeException exception) {
@@ -274,7 +275,7 @@ public final class AttachableRuntimeManager {
         final Entity ownerEntity = minecraft.level == null || owner.uuid() == null
                 ? null : minecraft.level.getPlayerByUUID(owner.uuid());
         final String itemIdentifier = item.itemIdentifier().toString();
-        final int candidateCount = packs.getAttachableDefinitions().candidatesFor(itemIdentifier).size();
+        final int candidateCount = AttachableItems.candidates(packs.getAttachableDefinitions(), itemIdentifier).size();
         final AttachableCandidateMatcher.Candidate candidate =
                 AttachableCandidateMatcher.match(packs, owner, ownerEntity, item, hand, physicalArm, view,
                         tick, partialTick);
