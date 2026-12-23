@@ -73,19 +73,19 @@ dependencies {
     additionalRuntimeClasspath "net.easecation:easecation-async-logging:1.0.1"
     // api (not implementation): AttachableQueryProvider exposes BedrockMotion's transitive mocha
     // Value in its method signature, so downstream mods compiling against the query API need it.
-    api('net.easecation:bedrock-motion:1.2.0') {
+    api('net.easecation:bedrock-motion:1.2.1') {
         exclude group: 'org.apache.commons', module: 'commons-lang3'
         exclude group: 'com.google.code.gson', module: 'gson'
         exclude group: 'net.easecation.fork.oryxel.cube', module: 'cubeconverter-gson'
     }
-    jarJar('net.easecation:bedrock-motion:1.2.0') {
+    jarJar('net.easecation:bedrock-motion:1.2.1') {
         exclude group: 'org.apache.commons', module: 'commons-lang3'
         exclude group: 'com.google.code.gson', module: 'gson'
         exclude group: 'net.easecation.fork.oryxel.cube', module: 'cubeconverter-gson'
     }
     // ModDev 1.21.8 does not place non-mod project dependencies on the game classloader.
     // Add only the two class-only artifacts; BEParticle owns the shared Mocha/Javassist runtime.
-    additionalRuntimeClasspath('net.easecation:bedrock-motion:1.2.0') {
+    additionalRuntimeClasspath('net.easecation:bedrock-motion:1.2.1') {
         transitive = false
     }
     implementation 'net.easecation.fork.be_camera:bedrockcameralib:1.2.1-ec.1'
