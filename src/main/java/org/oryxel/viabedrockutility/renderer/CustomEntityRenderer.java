@@ -938,9 +938,17 @@ public class CustomEntityRenderer<T extends Entity> extends EntityRenderer<T, Cu
         final double cdz = cameraPos.z - camEntityPos.z;
         final double cameraHorizontalDist = Math.sqrt(cdx * cdx + cdz * cdz);
         state.setRotationToCameraX(-(float) Math.toDegrees(Math.atan2(cdy, cameraHorizontalDist)));
-        state.setRotationToCameraY(-(float) (Math.toDegrees(Math.atan2(cdx, cdz)) + state.bodyYaw - 180.0));
+        state.setRotationToCameraY(yawToCamera(cdx, cdz));
 
         state.setDistanceFromCamera(Math.sqrt(cdx * cdx + cdy * cdy + cdz * cdz));
+    }
+
+    /**
+     * 基岩版 query.rotation_to_camera(1)：从实体看向相机的世界 yaw（南 0、西 90），不扣除实体自身的朝向。
+     * 资源动画会自己写死与出生 yaw 对应的补偿角，在这里再叠加 bodyYaw 只有 yaw 为 180 时才碰巧正确。
+     */
+    static float yawToCamera(double dx, double dz) {
+        return (float) Math.toDegrees(Math.atan2(-dx, dz));
     }
 
     private void setupTransforms(CustomEntityRenderState state, PoseStack matrices) {
