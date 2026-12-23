@@ -1,6 +1,7 @@
 #version 150
 
-// 同 entity_emissive_alpha，但顶点颜色是外部给的发光颜色（alpha 为过渡程度），覆盖层坐标传压暗程度。
+// Like entity_emissive_alpha, but the vertex color is the external glow color (alpha = blend amount)
+// and the overlay coordinate carries the dim level. Keep shader sources ASCII for strict drivers.
 #moj_import <minecraft:light.glsl>
 #moj_import <minecraft:fog.glsl>
 #moj_import <minecraft:dynamictransforms.glsl>

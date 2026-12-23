@@ -14,10 +14,10 @@ in vec2 texCoord0;
 
 out vec4 fragColor;
 
-// 贴图透明度 64/255 对应色带最亮端
+// Texture alpha 64/255 is the brightest end of the ramp
 const float RAMP_SCALE = 3.984;
 
-// 色带暗端为压暗的本色，亮端偏白
+// Dark end keeps the darkened base color, bright end leans to white
 vec3 ramp(vec3 c, float level) {
     return level < 0.5 ? c * (0.55 + 0.9 * level) : mix(c, vec3(1.0), (level - 0.5) * 1.7);
 }
