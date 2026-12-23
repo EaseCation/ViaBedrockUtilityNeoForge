@@ -8,6 +8,7 @@ import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.item.ItemStack;
 import org.junit.jupiter.api.Test;
 import team.unnamed.mocha.runtime.Scope;
+import team.unnamed.mocha.runtime.value.MutableObjectBinding;
 import team.unnamed.mocha.runtime.value.Value;
 
 import java.util.Optional;
@@ -35,6 +36,28 @@ class AttachableQueryBindingTest {
             assertEquals(1.0D, MoLangEngine.eval(scope, "query.mod.ecgun_fire").getAsNumber());
         } finally {
             AttachableQueryProviders.unregister("query-binding-test");
+        }
+    }
+
+    @Test
+    void entityModValuesDoNotHideProviderQueries() throws Exception {
+        var context = new AttachableQueryContext(UUID.randomUUID(), null, ItemStack.EMPTY,
+                AttachableQueryContext.LogicalHand.MAIN_HAND, HumanoidArm.RIGHT,
+                AttachableQueryContext.ViewContext.FIRST_PERSON, 1L, 0.0F, "test:gun");
+        AttachableQueryProviders.register("query-mod-test", Set.of("mod.ecgun_fire"),
+                (ignored, query) -> query.equals("mod.ecgun_fire")
+                        ? Optional.of(AttachableQueryValue.number(1.0D)) : Optional.empty());
+        var written = new MutableObjectBinding();
+        written.set("stage_move", Value.of(3.0D));
+
+        try {
+            var scope = Scope.create();
+            scope.set("query", new AttachableQueryBinding(context, written));
+            assertEquals(1.0D, MoLangEngine.eval(scope, "query.mod.ecgun_fire").getAsNumber());
+            assertEquals(3.0D, MoLangEngine.eval(scope, "query.mod.stage_move").getAsNumber());
+            assertEquals(0.0D, MoLangEngine.eval(scope, "query.mod.never_written").getAsNumber());
+        } finally {
+            AttachableQueryProviders.unregister("query-mod-test");
         }
     }
 

@@ -42,9 +42,10 @@ public final class FirstPersonArms {
         return next;
     }
 
-    static FirstPersonHostMeshPolicy policy(UUID actor, AttachableQueryContext.LogicalHand hand) {
+    /** 切换物品时原版会先画完旧物品的收起动作，所以要核对正在画的物品，不能只看手里现在拿着什么。 */
+    static FirstPersonHostMeshPolicy policy(UUID actor, ResourceLocation item, AttachableQueryContext.LogicalHand hand) {
         final Lease lease = ACTIVE.isEmpty() ? null : ACTIVE.get(new Key(actor, hand));
-        return lease != null && lease.isCurrent() ? FirstPersonHostMeshPolicy.BOUND_ARM : FirstPersonHostMeshPolicy.HIDDEN;
+        return lease != null && lease.item.equals(item) && lease.isCurrent() ? FirstPersonHostMeshPolicy.BOUND_ARM : FirstPersonHostMeshPolicy.HIDDEN;
     }
 
     static void tick() {

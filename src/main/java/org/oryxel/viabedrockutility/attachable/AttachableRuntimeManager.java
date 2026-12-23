@@ -322,7 +322,7 @@ public final class AttachableRuntimeManager {
                 () -> new AttachableRuntimeInstance(candidate.definition(), packs));
         runtime.update(owner, ownerEntity, item, hand, physicalArm, view, tick, partialTick);
 
-        final AttachableHostContext host = new AttachableHostContext(metadata, FirstPersonArms.policy(owner.uuid(), hand));
+        final AttachableHostContext host = new AttachableHostContext(metadata, FirstPersonArms.policy(owner.uuid(), item.itemIdentifier(), hand));
         try {
             // An item can change after the client tick has already advanced the old hand runtime.
             // Prime the replacement with its current frame before submitting raw geometry.

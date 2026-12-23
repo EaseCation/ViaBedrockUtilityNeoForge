@@ -86,7 +86,11 @@ public final class FirstPersonAttachableRenderer {
                     owner, item, logicalHand, arm,
                     customRenderer.getPlayerModel(), event.getPoseStack(), event.getMultiBufferSource(),
                     event.getPackedLight(), event.getPartialTick(),
-                    () -> renderArm(event, customRenderer, arm));
+                    () -> {
+                        if (!player.isInvisible()) {
+                            renderArm(event, customRenderer, arm);
+                        }
+                    });
             if (result == AttachableRenderResult.NOT_APPLICABLE) {
                 // Bedrock's empty-hand first-person arm is a separate camera-space pose. It must not
                 // inherit either Java's ItemInHandRenderer transform or the third-person zombie pose.

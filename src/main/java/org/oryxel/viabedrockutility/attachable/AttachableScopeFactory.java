@@ -86,15 +86,11 @@ final class AttachableScopeFactory {
             scope.set("context", contextBinding);
             scope.set("c", contextBinding);
 
-            final AttachableQueryBinding query = new AttachableQueryBinding(queryContext);
+            final AttachableQueryBinding query = new AttachableQueryBinding(queryContext, ModQueries.binding(owner.uuid()));
             query.set("frame_alpha", Value.of(Mth.clamp(partialTick, 0.0F, 1.0F)));
             query.set("delta_time", Value.of(BedrockFrameTime.INSTANCE.deltaSeconds()));
             query.set("model_scale", Value.of(1.0D));
             query.set("variant", NumberValue.zero());
-            final MutableObjectBinding modQueries = ModQueries.binding(owner.uuid());
-            if (modQueries != null) {
-                query.set("mod", modQueries);
-            }
             query.set("owner_identifier", Value.of(owner.identifier() == null ? "" : owner.identifier()));
             query.set("item_slot_to_bone_name", stringFunction((execution, arguments) -> {
                 String slot = hand == AttachableQueryContext.LogicalHand.MAIN_HAND
