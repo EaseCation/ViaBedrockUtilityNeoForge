@@ -379,6 +379,14 @@ integrations must distinguish submission, actual source state and captured audio
 
 Only the held attachable uses these coordinates. Separately rendered first-person player skin geometry is excluded. Affine coordinates are submitted without per-vertex modulo; independent Bedrock textures explicitly use GPU repeat addressing. Identity input preserves the ordinary buffer path and existing RenderType/shader-mod routing. This API does not claim emissive-gain, fade or Bedrock emissive-alpha parity. Public classes/methods are retained and verified in the obfuscated distribution. Real rendering/lifecycle acceptance is tracked by the consuming project, separately from successful compilation.
 
+### Attachables without an `item` field
+
+An attachable that declares no `item` is matched to the item of the same identifier, as on Bedrock. An attachable that explicitly declares the item always takes precedence (`AttachableItems`).
+
+### Owned emissive tint
+
+`entity_emissive` attachables use texture alpha as the lighting weight, like `entity_emissive_alpha`. `AttachableTints.acquire(player, itemIdentifier, offhand)` owns one lease per actor/hand and recolors only the self-lit part (texture alpha at most 0.5, where alpha 64/255 is the brightest end of the ramp); lit parts such as a grip keep their texture. `Tint(red, green, blue, dim, amount)` components are within 0..1, and `amount` 0 keeps the ordinary path. The caller owns color, timing and flash limits. Lease lifetime follows `AttachableSurfaces`. Seen in game with BSL and without shaders; other shader packs are unverified.
+
 ### Emissive-alpha material (integration in progress)
 
 The attachable `entity_emissive_alpha` path uses texture alpha as a lighting weight, rather than treating the entire part as full-bright or interpreting low alpha as transparency. Transparent black is discarded; alpha-zero colored pixels remain opaque. Vertex/render-controller tint opacity remains independent. Two registered pipelines cover opaque and translucent overall tint, and the texture-keyed RenderType cache is retired with the pack texture generation. This is a native material implementation, not a gameplay or cosmetic-time API.

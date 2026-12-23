@@ -502,6 +502,14 @@ final class AttachableRuntimeInstance implements AutoCloseable {
                     applyMaterialSelection(state, pass.perBoneMaterial(), material);
             try {
                 final String normalized = material.toLowerCase(Locale.ROOT);
+                final AttachableTints.Tint tint = normalized.equals("entity_emissive") && (pass.colorArgb() >>> 24) == 255
+                        ? AttachableTints.sample(owner.uuid(), item.itemIdentifier().toString(), hand) : null;
+                if (tint != null) {
+                    submit(state, roots, poses, AttachableSurfaces.transform(
+                                    buffers.getBuffer(AttachableMaterials.emissiveTint(texture)), uv),
+                            pass.ignoreLighting() ? LightTexture.FULL_BRIGHT : packedLight, tint.overlay(), tint.color());
+                    continue;
+                }
                 renderModel(state, roots, pass, texture, poses, buffers, packedLight,
                         AttachableRenderTypes.renderType(material, pass, texture),
                         normalized.contains("emissive") && !AttachableMaterials.emissiveAlpha(material),
@@ -522,18 +530,22 @@ final class AttachableRuntimeInstance implements AutoCloseable {
         // materials degrade to the vanilla foil buffer, and Bedrock's second texture slot is not rendered.
         final VertexConsumer consumer = AttachableSurfaces.transform(
                 ItemRenderer.getFoilBuffer(buffers, type, false, glint), uv);
-        final Model model = state.model();
         if (view == AttachableQueryContext.ViewContext.THIRD_PERSON && !glint) {
             var rigid = state.rigid();
             if (rigid != null && rigid.render(roots, poses, consumer, type, glint, light,
                     OverlayTexture.NO_OVERLAY, pass.colorArgb(), uv)) return;
         }
+        submit(state, roots, poses, consumer, light, OverlayTexture.NO_OVERLAY, pass.colorArgb());
+    }
+
+    private static void submit(ModelState state, List<ModelPart> roots, PoseStack poses, VertexConsumer consumer,
+                               int light, int overlay, int color) {
         if (roots == null) {
-            model.renderToBuffer(poses, consumer, light, OverlayTexture.NO_OVERLAY, pass.colorArgb());
+            state.model().renderToBuffer(poses, consumer, light, overlay, color);
             return;
         }
         for (ModelPart root : roots) {
-            root.render(poses, consumer, light, OverlayTexture.NO_OVERLAY, pass.colorArgb());
+            root.render(poses, consumer, light, overlay, color);
         }
     }
 

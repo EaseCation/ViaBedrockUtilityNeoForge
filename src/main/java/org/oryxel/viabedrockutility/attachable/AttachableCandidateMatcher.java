@@ -22,7 +22,7 @@ final class AttachableCandidateMatcher {
                            AttachableQueryContext.ViewContext view, long tick, float partialTick) {
         final List<Candidate> matches = new ArrayList<>();
         for (AttachableDefinitions.AttachableDefinition definition :
-                packs.getAttachableDefinitions().candidatesFor(item.itemIdentifier().toString())) {
+                AttachableItems.candidates(packs.getAttachableDefinitions(), item.itemIdentifier().toString())) {
             final AttachableScopeFactory.RuntimeScope scope = AttachableScopeFactory.RuntimeScope.temporary(
                     owner, ownerEntity, item, hand, arm, view, tick, partialTick, definition.identifier());
             final String condition = definition.data().getItemConditions().get(item.itemIdentifier().toString());
