@@ -31,6 +31,7 @@ import org.joml.Matrix4f;
 import org.oryxel.viabedrockutility.adapter.McBoneModel;
 import org.oryxel.viabedrockutility.ViaBedrockUtility;
 import org.oryxel.viabedrockutility.animation.BedrockFrameTime;
+import org.oryxel.viabedrockutility.animation.ModQueries;
 import org.oryxel.viabedrockutility.config.LodConfig;
 import org.oryxel.viabedrockutility.entity.BedrockEntityMotion;
 import org.oryxel.viabedrockutility.entity.CustomEntityTicker;
@@ -156,6 +157,7 @@ public class CustomEntityRenderer<T extends Entity> extends EntityRenderer<T, Cu
             boolean allowFrozenPose = config.isFrozenMeshEnabled()
                     && !this.explicitAnimationActive
                     && this.forcedDynamicAnimationFrames == 0
+                    && state.modQueries == null
                     && !queryRebakePending;
             FrozenMeshState currentFrozenState = this.frozenState.update(
                     allowFrozenPose, state.getDistanceFromCamera(),
@@ -838,6 +840,7 @@ public class CustomEntityRenderer<T extends Entity> extends EntityRenderer<T, Cu
     public void extractRenderState(T entity, CustomEntityRenderState state, float tickDelta) {
         super.extractRenderState(entity, state, tickDelta);
         state.setCustomRenderer(this);
+        state.modQueries = ModQueries.binding(entity.getUUID());
         final CustomEntityHurtTracker hurtTracker = ViaBedrockUtility.getInstance().getPayloadHandler()
                 .getCustomEntityHurtTracker();
         state.extractHealthState(entity.getUUID(), entity.isAlive(), hurtTracker,
@@ -989,6 +992,8 @@ public class CustomEntityRenderer<T extends Entity> extends EntityRenderer<T, Cu
         queryBinding.set("head_x_rotation", Value.of(state.getTargetXRotation()));
         queryBinding.set("head_y_rotation", Value.of(state.getTargetYRotation()));
 
+        queryBinding.set("mod", state.modQueries);
+
         // Function-type queries
         queryBinding.setFunction("position_delta", (double arg) -> {
             int axis = (int) arg;
@@ -1060,6 +1065,8 @@ public class CustomEntityRenderer<T extends Entity> extends EntityRenderer<T, Cu
     @Getter
     public static class CustomEntityRenderState extends EntityRenderState {
         @Setter private boolean hasRedOverlay;
+        /** query.mod.* written for this entity by another mod, or null. */
+        private MutableObjectBinding modQueries;
 
         void extractHealthState(UUID uuid, boolean hostAlive, CustomEntityHurtTracker tracker, long currentTick) {
             final boolean dead = tracker.isDead(uuid);

@@ -20,12 +20,18 @@ public final class AttachableHostContext {
                     0.0F, 27.41F, 10.0F,
                     0.0F, 1.0F, 0.0F));
     private final BedrockPlayerModelMetadata metadata;
+    private final FirstPersonHostMeshPolicy firstPersonHostMeshPolicy;
 
     public AttachableHostContext(BedrockPlayerModelMetadata metadata) {
+        this(metadata, FirstPersonHostMeshPolicy.HIDDEN);
+    }
+
+    AttachableHostContext(BedrockPlayerModelMetadata metadata, FirstPersonHostMeshPolicy firstPersonHostMeshPolicy) {
         if (metadata == null) {
             throw new IllegalArgumentException("Attachable host requires VBU BedrockPlayerModelMetadata");
         }
         this.metadata = metadata;
+        this.firstPersonHostMeshPolicy = firstPersonHostMeshPolicy;
     }
 
     BedrockPlayerModelMetadata metadata() { return metadata; }
@@ -131,7 +137,7 @@ public final class AttachableHostContext {
     }
 
     public FirstPersonHostMeshPolicy firstPersonHostMeshPolicy() {
-        return FirstPersonHostMeshPolicy.HIDDEN;
+        return firstPersonHostMeshPolicy;
     }
 
     static Matrix4f firstPersonCameraMatrix() {

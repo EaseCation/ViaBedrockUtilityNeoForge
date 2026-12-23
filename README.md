@@ -387,6 +387,14 @@ An attachable that declares no `item` is matched to the item of the same identif
 
 `entity_emissive` attachables use texture alpha as the lighting weight, like `entity_emissive_alpha`. `AttachableTints.acquire(player, itemIdentifier, offhand)` owns one lease per actor/hand and recolors only the self-lit part (texture alpha at most 0.5, where alpha 64/255 is the brightest end of the ramp); lit parts such as a grip keep their texture. `Tint(red, green, blue, dim, amount)` components are within 0..1, and `amount` 0 keeps the ordinary path. The caller owns color, timing and flash limits. Lease lifetime follows `AttachableSurfaces`. Seen in game with BSL and without shaders; other shader packs are unverified.
 
+### Per-entity `query.mod.*` values
+
+`ModQueries.publish(entity, values)` writes numeric `query.mod.<name>` values for one entity, like a Bedrock client script does every frame; `remove(entity, names)` withdraws them. Custom entities, the first- and third-person player animations and the attachables a player holds all read them, and unset names evaluate to 0. Meaning and timing belong to the caller. Values end with the entity or level. An entity with values never uses the frozen distance mesh, but distance LOD and the per-frame animation budget still apply. `PlayerPoseLayers` keeps its own declared parameters.
+
+### First-person arm behind an attachable
+
+Bedrock hides the player's arm while an attachable is held, and so does VBU. `FirstPersonArms.acquire(player, itemIdentifier, offhand)` draws the holding arm with the player's own skin for as long as the lease is current; its pose still comes from the player animations and `PlayerPoseLayers`. Lease lifetime follows `AttachableSurfaces`.
+
 ### Emissive-alpha material (integration in progress)
 
 The attachable `entity_emissive_alpha` path uses texture alpha as a lighting weight, rather than treating the entire part as full-bright or interpreting low alpha as transparency. Transparent black is discarded; alpha-zero colored pixels remain opaque. Vertex/render-controller tint opacity remains independent. Two registered pipelines cover opaque and translucent overall tint, and the texture-keyed RenderType cache is retired with the pack texture generation. This is a native material implementation, not a gameplay or cosmetic-time API.

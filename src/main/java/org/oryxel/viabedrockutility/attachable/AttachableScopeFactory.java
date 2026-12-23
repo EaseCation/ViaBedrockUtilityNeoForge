@@ -5,6 +5,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.util.Mth;
 import org.oryxel.viabedrockutility.animation.BedrockFrameTime;
+import org.oryxel.viabedrockutility.animation.ModQueries;
 import team.unnamed.mocha.runtime.Scope;
 import team.unnamed.mocha.runtime.value.Function;
 import team.unnamed.mocha.runtime.value.MutableObjectBinding;
@@ -90,6 +91,10 @@ final class AttachableScopeFactory {
             query.set("delta_time", Value.of(BedrockFrameTime.INSTANCE.deltaSeconds()));
             query.set("model_scale", Value.of(1.0D));
             query.set("variant", NumberValue.zero());
+            final MutableObjectBinding modQueries = ModQueries.binding(owner.uuid());
+            if (modQueries != null) {
+                query.set("mod", modQueries);
+            }
             query.set("owner_identifier", Value.of(owner.identifier() == null ? "" : owner.identifier()));
             query.set("item_slot_to_bone_name", stringFunction((execution, arguments) -> {
                 String slot = hand == AttachableQueryContext.LogicalHand.MAIN_HAND

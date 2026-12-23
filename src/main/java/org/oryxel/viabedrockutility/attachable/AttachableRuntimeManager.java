@@ -86,7 +86,9 @@ public final class AttachableRuntimeManager {
         var attributionProfiler = net.minecraft.util.profiling.Profiler.get();
         attributionProfiler.push("ec:viabedrockutility/attachable/tick");
         try {
+        org.oryxel.viabedrockutility.animation.ModQueries.tick();
         FirstPersonSkinLayers.tick();
+        FirstPersonArms.tick();
         FirstPersonViewSpace.tick();
         AttachableSurfaces.tick();
         AttachableTints.tick();
@@ -320,7 +322,7 @@ public final class AttachableRuntimeManager {
                 () -> new AttachableRuntimeInstance(candidate.definition(), packs));
         runtime.update(owner, ownerEntity, item, hand, physicalArm, view, tick, partialTick);
 
-        final AttachableHostContext host = new AttachableHostContext(metadata);
+        final AttachableHostContext host = new AttachableHostContext(metadata, FirstPersonArms.policy(owner.uuid(), hand));
         try {
             // An item can change after the client tick has already advanced the old hand runtime.
             // Prime the replacement with its current frame before submitting raw geometry.

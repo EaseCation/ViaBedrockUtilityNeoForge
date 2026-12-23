@@ -124,6 +124,7 @@ public final class PlayerAnimationRuntime {
 
         @Override void update(PlayerAnimationState next, double distanceMoved) {
             super.update(next, distanceMoved);
+            query.set("mod", ModQueries.binding(next.playerUuid()));
             runtime.tick(next.tick(), next.partialTick(), scope, MoLangEvaluationContext.EMPTY,
                     ignored -> bindVariables(next));
         }
