@@ -393,7 +393,7 @@ An attachable that declares no `item` is matched to the item of the same identif
 
 ### First-person arm behind an attachable
 
-Bedrock hides the player's arm while an attachable is held, and so does VBU. `FirstPersonArms.acquire(player, itemIdentifier, offhand)` draws the holding arm with the player's own skin for as long as the lease is current; its pose still comes from the player animations and `PlayerPoseLayers`. Lease lifetime follows `AttachableSurfaces`.
+Bedrock hides the player's arm while an attachable is held, and so does VBU. `FirstPersonArms.acquire(player, itemIdentifier, offhand)` draws the holding arm with the player's own skin for as long as the lease is current; its pose still comes from the player animations and `PlayerPoseLayers`. The overload with `itemAlongArm` moves only the attachable along that arm towards the hand, in model pixels, for attachables whose first-person position was tuned against Bedrock. Lease lifetime follows `AttachableSurfaces`.
 
 ### Emissive-alpha material (integration in progress)
 

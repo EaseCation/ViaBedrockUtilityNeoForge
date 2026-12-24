@@ -24,7 +24,17 @@ public final class FirstPersonArms {
     }
 
     public static Lease acquire(AbstractClientPlayer player, String item, boolean offhand) {
+        return acquire(player, item, offhand, 0.0F);
+    }
+
+    /**
+     * @param itemAlongArm 附加物沿手臂朝手掌方向移动的模型像素数，手臂本身不动。用来对齐按基岩版第一人称画面调好位置的附加物。
+     */
+    public static Lease acquire(AbstractClientPlayer player, String item, boolean offhand, float itemAlongArm) {
         requireThread();
+        if (!Float.isFinite(itemAlongArm) || Math.abs(itemAlongArm) > 64.0F) {
+            throw new IllegalArgumentException("Invalid item offset along the arm");
+        }
         final Key key = new Key(player.getUUID(), offhand
                 ? AttachableQueryContext.LogicalHand.OFF_HAND : AttachableQueryContext.LogicalHand.MAIN_HAND);
         final Lease previous = ACTIVE.get(key);
@@ -34,7 +44,7 @@ public final class FirstPersonArms {
             }
             previous.close();
         }
-        final Lease next = new Lease(key, player, ResourceLocation.parse(item));
+        final Lease next = new Lease(key, player, ResourceLocation.parse(item), itemAlongArm);
         if (!next.isCurrent()) {
             throw new IllegalStateException("First-person arm requires the actual held item");
         }
@@ -44,8 +54,17 @@ public final class FirstPersonArms {
 
     /** 切换物品时原版会先画完旧物品的收起动作，所以要核对正在画的物品，不能只看手里现在拿着什么。 */
     static FirstPersonHostMeshPolicy policy(UUID actor, ResourceLocation item, AttachableQueryContext.LogicalHand hand) {
+        return drawing(actor, item, hand) != null ? FirstPersonHostMeshPolicy.BOUND_ARM : FirstPersonHostMeshPolicy.HIDDEN;
+    }
+
+    static float itemAlongArm(UUID actor, ResourceLocation item, AttachableQueryContext.LogicalHand hand) {
+        final Lease lease = drawing(actor, item, hand);
+        return lease == null ? 0.0F : lease.itemAlongArm;
+    }
+
+    private static Lease drawing(UUID actor, ResourceLocation item, AttachableQueryContext.LogicalHand hand) {
         final Lease lease = ACTIVE.isEmpty() ? null : ACTIVE.get(new Key(actor, hand));
-        return lease != null && lease.item.equals(item) && lease.isCurrent() ? FirstPersonHostMeshPolicy.BOUND_ARM : FirstPersonHostMeshPolicy.HIDDEN;
+        return lease != null && lease.item.equals(item) && lease.isCurrent() ? lease : null;
     }
 
     static void tick() {
@@ -56,14 +75,16 @@ public final class FirstPersonArms {
         private final Key key;
         private final AbstractClientPlayer player;
         private final ResourceLocation item;
+        private final float itemAlongArm;
         private final long connection;
         private final long generation;
         private boolean released;
 
-        private Lease(Key key, AbstractClientPlayer player, ResourceLocation item) {
+        private Lease(Key key, AbstractClientPlayer player, ResourceLocation item, float itemAlongArm) {
             this.key = key;
             this.player = player;
             this.item = item;
+            this.itemAlongArm = itemAlongArm;
             final ViaBedrockUtility host = ViaBedrockUtility.getInstance();
             this.connection = host.getConnectionEpoch();
             this.generation = host.getPackGeneration().generation();
