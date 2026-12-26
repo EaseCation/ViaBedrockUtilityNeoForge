@@ -165,7 +165,8 @@ class PlayerAnimationResourceClosureTest {
         assertNotNull(packs.getAnimationDefinitions().getAnimations()
                 .get("animation.gun_player.holding"));
 
-        final Content playerHost = content(codeFunPacks.resolve("ec_hub.zip"));
+        // 以实际声明可选别名的圣符玩家实体为基线，移除后验证缺少别名时仍可采样。
+        final Content playerHost = content(codeFunPacks.resolve("rl_defense_ec_entity.zip"));
         final var playerWithoutOptionalAlias = playerHost.getJson("entity/player.entity.json");
         assertNotNull(playerWithoutOptionalAlias.getAsJsonObject("minecraft:client_entity")
                 .getAsJsonObject("description")
