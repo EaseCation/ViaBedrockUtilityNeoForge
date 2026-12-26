@@ -18,6 +18,29 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class PlayerHostSharedPosePathTest {
     @Test
+    void shoulderHeightCancelsOnlyTheSharedVerticalTranslation() {
+        Vector3f reference = heldPoint(22, 0, 0, 0);
+        assertTrue(reference.distance(heldPoint(37, 0, 0, 0)) < 1.0e-5F);
+        assertTrue(reference.distance(heldPoint(22, 5, 0, 0)) > 0.3F);
+        assertTrue(reference.distance(heldPoint(22, 0, 5, 0)) > 0.3F);
+        assertTrue(reference.distance(heldPoint(22, 0, 0, -90)) > 0.08F);
+    }
+
+    private static Vector3f heldPoint(float y, float dx, float dz, float rotation) {
+        Vector3f armPivot = BedrockTransformConvention.toJavaModel(new Vector3f(-5 + dx, y, dz));
+        Vector3f itemPivot = BedrockTransformConvention.toJavaModel(new Vector3f(-6 + dx, y - 7, dz + 1));
+        BedrockPlayerModelMetadata.Bone arm = new BedrockPlayerModelMetadata.Bone(
+                "rightArm", "right_arm", "body", "root", armPivot, new Vector3f(), null, Map.of(), null);
+        Matrix4f world = AttachableHostContext.cameraForArm(arm)
+                .mul(BedrockTransformConvention.deformation(armPivot, new Vector3f(),
+                        new Vector3f(95, -45, 115), new Vector3f(1)))
+                .mul(BedrockTransformConvention.deformation(itemPivot, new Vector3f(),
+                        new Vector3f(rotation, 0, 0), new Vector3f(1)));
+        return AttachableHostContext.placeAtAnchor(world, itemPivot)
+                .transformPosition(new Vector3f(0, 0.1F, 0));
+    }
+
+    @Test
     void bedrockCameraSpacePreservesVanillaHandRebound() {
         final float viewPitch = 67.0F;
         final float pitchBob = 4.0F;

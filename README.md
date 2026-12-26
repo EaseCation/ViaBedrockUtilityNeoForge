@@ -305,7 +305,7 @@ runtime, using an expected-object check so an old snapshot cannot remove a repla
 TTL still handles unseen held objects; it is not an equipment lifetime. The check reads identity
 without copying full item data and does not restart controllers for ammo/component-only updates.
 
-Player animation query `query.get_default_bone_pivot(name, axis)` reads the selected player geometry's original Bedrock pivots. Both the base player runtime and owned pose layers bind the same metadata-backed query. It does not read animated pivots or invert Java presentation coordinates; source bone names and canonical aliases resolve through the existing metadata map. The 1.21.8 local-pose path was checked in a real client; this does not declare the complete FP weapon or other host versions verified.
+The base first-person view samples a presentation model without binding it as the actor skeleton. In that scope `query.get_default_bone_pivot(name, axis)` resolves to zero, matching the NetEase 3.10.100 player with the EC hub definition. The unmodified local-world player returned nonzero pivots in the same probe. This behavior should not be generalized to arbitrary player definitions. The third-person view and explicitly owned pose layers read the selected geometry's original Bedrock pivots. It does not read animated pivots or invert Java presentation coordinates; source bone names and canonical aliases resolve through the existing metadata map. The 1.21.8 local-pose path was checked in a real client; this does not declare the complete FP weapon or other host versions verified.
 
 Owned first-person viewmodels can use `FirstPersonSkinLayers` for event-free supplemental geometry driven by the existing animation and render-controller resources, with the current player skin. Geometry uses the common attachable renderer; only the texture source and player-view context differ. Programs belong to a resource generation, leases to actual player/item ownership, and all local mutable playback remains per lease. Framework callers must release their leases; host ticks also retire lost equipment and worlds. Classic/Slim selection reads current model metadata; only the Classic representative was exercised in the current AD run.
 
@@ -393,7 +393,11 @@ An attachable that declares no `item` is matched to the item of the same identif
 
 ### First-person arm behind an attachable
 
-Bedrock hides the player's arm while an attachable is held, and so does VBU. `FirstPersonArms.acquire(player, itemIdentifier, offhand)` draws the holding arm with the player's own skin for as long as the lease is current; its pose still comes from the player animations and `PlayerPoseLayers`. The overload with `itemAlongArm` moves only the attachable along that arm towards the hand, in model pixels, for attachables whose first-person position was tuned against Bedrock. Lease lifetime follows `AttachableSurfaces`.
+Bedrock hides the player's arm while an attachable is held, and so does VBU. `FirstPersonArms.acquire(player, itemIdentifier, offhand)` draws the holding arm with the player's own skin for as long as the lease is current; its pose still comes from the player animations and `PlayerPoseLayers`. The default first-person player animation positions the item independently of arm visibility. Server animations take precedence. Lease lifetime follows `AttachableSurfaces`.
+
+The optional fourth argument to `FirstPersonArms.acquire` names a render controller. Its static `part_visibility` rules select meshes within the arm subtree. Exact names and a whole-name wildcard are supported. Dynamic rules or partial wildcards retain the unfiltered arm path. Hiding a mesh preserves its bone transform. Closing a lease has no effect on the grip point.
+
+First-person arm and item bindings share a shoulder-relative camera. The eye height of six model pixels above the shoulder was calibrated in a local NetEase client by changing arm and item pivots together. Authored item rotations remain part of the binding basis. The entity camera and third-person attachments retain their own spaces.
 
 ### Emissive-alpha material (integration in progress)
 

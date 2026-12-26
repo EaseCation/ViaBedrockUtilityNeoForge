@@ -42,6 +42,85 @@ class PlayerAnimationResourceClosureTest {
     private static final Object LEVEL_INSTANCE = new Object();
 
     @Test
+    @Tag("workspace-resources")
+    void firstPersonGripUsesBedrockDefaultUnlessServerOverridesIt() {
+        Path directory = Path.of(System.getProperty("vbu.workspaceRoot"),
+                "ec-deploy-assets", "resource-packs", "CodeFunCore");
+        Content hub = content(directory.resolve("ec_hub.zip"));
+        Content defense = content(directory.resolve("rl_defense.zip"));
+        PlayerAnimationState input = state(PlayerAnimationState.View.FIRST_PERSON, 1L, "minecraft:stick",
+                0.0F, 0.0F, 0.0F, 1.0F, false, false, 0.0D, HumanoidArm.RIGHT, 0.0F, 0.0F);
+        TestBoneModel normal = new TestBoneModel();
+        PlayerAnimationRuntime player = new PlayerAnimationRuntime(new PackManager(List.of(hub)), Map.of());
+        player.sampleFirstPerson(normal, input);
+        assertEquals(-7.0F, normal.offsetY("rightitem"), 1.0e-4F);
+        assertEquals(-7.0F, normal.offsetY("leftitem"), 1.0e-4F);
+
+        List<Content> packs = List.of(hub, defense);
+        TestBoneModel expected = new TestBoneModel();
+        TestBoneModel actual = new TestBoneModel();
+        new PlayerAnimationRuntime(previousGrip(packs), Map.of()).sampleFirstPerson(expected, input);
+        new PlayerAnimationRuntime(new PackManager(packs), Map.of()).sampleFirstPerson(actual, input);
+        assertPoseEquals(expected, actual);
+    }
+
+    @Test
+    @Tag("workspace-resources")
+    void swingOnlyChangesDefaultFirstPersonItemAnchor() {
+        Path directory = Path.of(System.getProperty("vbu.workspaceRoot"),
+                "ec-deploy-assets", "resource-packs", "CodeFunCore");
+        Content hub = content(directory.resolve("ec_hub.zip"));
+        for (boolean defense : List.of(false, true)) {
+            List<Content> stack = defense ? List.of(hub, content(directory.resolve("rl_defense.zip")),
+                    content(directory.resolve("rl_defense_ec_entity.zip"))) : List.of(hub);
+            PackManager original = previousGrip(stack);
+            PackManager candidate = new PackManager(stack);
+            for (String item : List.of("", "minecraft:diamond_sword", "minecraft:trident", "minecraft:bow",
+                    "minecraft:filled_map", "minecraft:map", "minecraft:shield")) {
+                PlayerAnimationRuntime before = new PlayerAnimationRuntime(original, Map.of());
+                PlayerAnimationRuntime after = new PlayerAnimationRuntime(candidate, Map.of());
+                for (int tick = 0; tick <= 10; tick++) {
+                    float attack = tick == 10 ? 0.0F : tick / 10.0F;
+                    for (PlayerAnimationState.View view : PlayerAnimationState.View.values()) {
+                        PlayerAnimationState input = state(view, tick + 1L, item, 0.0F, 0.0F, attack);
+                        TestBoneModel expected = new TestBoneModel();
+                        TestBoneModel actual = new TestBoneModel();
+                        if (view == PlayerAnimationState.View.FIRST_PERSON) {
+                            before.sampleFirstPerson(expected, input);
+                            after.sampleFirstPerson(actual, input);
+                            // 默认控制器使用 map 切到地图姿势，圣符包则完整替换空手动画。
+                            if (!defense && !item.equals("minecraft:map")) {
+                                expected.bones.get("rightitem").getOffset().y -= 7.0F;
+                                expected.bones.get("leftitem").getOffset().y -= 7.0F;
+                            }
+                        } else {
+                            before.sampleThirdPerson(expected, input);
+                            after.sampleThirdPerson(actual, input);
+                        }
+                        assertPoseEquals(expected, actual);
+                    }
+                }
+            }
+        }
+    }
+
+    // 只从旧基线去掉两个新增物品通道，仍让服务器资源包按正常顺序覆盖。
+    private static PackManager previousGrip(List<Content> stack) {
+        String path = "animations/player_firstperson.animation.json";
+        var file = new PackManager(List.of()).getPacks().getFirst().getJson(path).deepCopy();
+        var bones = file.getAsJsonObject("animations").getAsJsonObject("animation.player.first_person.empty_hand")
+                .getAsJsonObject("bones");
+        assertNotNull(bones.remove("rightitem"));
+        assertNotNull(bones.remove("leftitem"));
+        Content previous = new Content();
+        previous.putJson(path, file);
+        List<Content> layers = new ArrayList<>();
+        layers.add(previous);
+        layers.addAll(stack);
+        return new PackManager(layers);
+    }
+
+    @Test
     void emptyPackGenerationHasNoPlayerRuntime() {
         assertFalse(PlayerAnimationRuntime.isAvailable(new PackManager(List.of())));
         assertFalse(PlayerAnimationRuntime.isAvailable(null));

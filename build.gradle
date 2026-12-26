@@ -65,6 +65,9 @@ neoForge {
     }
 }
 
+def bedrockMotionVersion = '1.2.2'
+def bedrockMotionCoordinate = "net.easecation:bedrock-motion:${bedrockMotionVersion}"
+
 dependencies {
     implementation "net.easecation.clientdiagnostics:performance-api:1.1.10"
     jarJar "net.easecation.clientdiagnostics:performance-api:1.1.10"
@@ -73,19 +76,19 @@ dependencies {
     additionalRuntimeClasspath "net.easecation:easecation-async-logging:1.0.1"
     // api (not implementation): AttachableQueryProvider exposes BedrockMotion's transitive mocha
     // Value in its method signature, so downstream mods compiling against the query API need it.
-    api('net.easecation:bedrock-motion:1.2.1') {
+    api(bedrockMotionCoordinate) {
         exclude group: 'org.apache.commons', module: 'commons-lang3'
         exclude group: 'com.google.code.gson', module: 'gson'
         exclude group: 'net.easecation.fork.oryxel.cube', module: 'cubeconverter-gson'
     }
-    jarJar('net.easecation:bedrock-motion:1.2.1') {
+    jarJar(bedrockMotionCoordinate) {
         exclude group: 'org.apache.commons', module: 'commons-lang3'
         exclude group: 'com.google.code.gson', module: 'gson'
         exclude group: 'net.easecation.fork.oryxel.cube', module: 'cubeconverter-gson'
     }
     // ModDev 1.21.8 does not place non-mod project dependencies on the game classloader.
     // Add only the two class-only artifacts; BEParticle owns the shared Mocha/Javassist runtime.
-    additionalRuntimeClasspath('net.easecation:bedrock-motion:1.2.1') {
+    additionalRuntimeClasspath(bedrockMotionCoordinate) {
         transitive = false
     }
     implementation 'net.easecation.fork.be_camera:bedrockcameralib:1.2.1-ec.1'
@@ -258,8 +261,41 @@ tasks.register('verifyNoBundledSodium') {
     }
 }
 
+// 组合构建按模块名替换依赖，必须再核对交付包中的版本和运行时依赖的二进制。
+tasks.register('verifyEmbeddedBedrockMotion') {
+    group = 'verification'
+    dependsOn tasks.named('jar')
+    inputs.file(productionJar)
+    inputs.property('expectedVersion', bedrockMotionVersion)
+    def motionJars = configurations.runtimeClasspath.filter { file ->
+        file.name.toLowerCase(Locale.ROOT).matches('bedrock-?motion-.*[.]jar')
+    }
+    inputs.files(motionJars)
+
+    doLast {
+        String expected = inputs.properties.expectedVersion
+        new java.util.zip.ZipFile(productionJar.get().asFile).withCloseable { zip ->
+            def metadata = zip.getEntry('META-INF/jarjar/metadata.json')
+            def entries = zip.getInputStream(metadata).withCloseable { stream ->
+                new groovy.json.JsonSlurper().parse(stream).jars.findAll {
+                    it.identifier.group == 'net.easecation' && it.identifier.artifact == 'bedrock-motion'
+                }
+            }
+            if (entries.size() != 1 || entries[0].version.artifactVersion != expected) {
+                throw new GradleException("Expected exactly one embedded BedrockMotion ${expected}, found ${entries}")
+            }
+            def nested = zip.getEntry(entries[0].path)
+            if (nested == null || !zip.getInputStream(nested).withCloseable { stream ->
+                Arrays.equals(stream.readAllBytes(), motionJars.singleFile.bytes)
+            }) {
+                throw new GradleException('Embedded BedrockMotion differs from the runtime classpath')
+            }
+        }
+    }
+}
+
 tasks.named('check').configure {
-    dependsOn tasks.named('verifyNoBundledSodium')
+    dependsOn tasks.named('verifyNoBundledSodium'), tasks.named('verifyEmbeddedBedrockMotion')
 }
 
 // Published to the EaseCation private repository (Aliyun Yunxiao Packages) for the other NeoForgeWorkspace

@@ -344,11 +344,6 @@ final class AttachableRuntimeInstance implements AutoCloseable {
         final Matrix4f physicalAnchor = hostBone == null
                 ? (firstPerson ? AttachableHostContext.firstPersonCameraMatrix() : new Matrix4f())
                 : firstPerson ? host.firstPersonAttachmentMatrix(hostBone) : host.attachmentMatrix(hostBone);
-        if (firstPerson && hostBone != null) {
-            // 物品骨骼的 y 轴沿手臂指向手掌；没有申请位移时为 0
-            physicalAnchor.translate(0.0F, FirstPersonArms.itemAlongArm(owner.uuid(), item.itemIdentifier(), hand)
-                    / BedrockTransformConvention.PIXELS_PER_BLOCK, 0.0F);
-        }
         final AttachableAnimationRuntime.Scale scale = animation.rootScale();
         final Matrix4f geometryInstallation = BedrockTransformConvention.geometryInstallation(
                 physicalAnchor, scale.x(), scale.y(), scale.z());

@@ -14,11 +14,9 @@ import java.util.function.Function;
 /** Resolves Bedrock player binding bones and their bind/current deformation matrices. */
 public final class AttachableHostContext {
     public static final String FIRST_PERSON_PROFILE = "bedrock_player_runtime";
-    private static final Matrix4f FIRST_PERSON_CAMERA =
-            BedrockTransformConvention.blockbenchSceneToRenderSpace(new Matrix4f().lookAt(
-                    0.0F, 27.41F, 0.0F,
-                    0.0F, 27.41F, 10.0F,
-                    0.0F, 1.0F, 0.0F));
+    private static final Matrix4f FIRST_PERSON_CAMERA = cameraAtHeight(27.41F);
+    // 网易客户端第一人称以肩部为高度基准；更换骨架时，X、Z 仍沿用模型坐标。
+    private static final float EYE_ABOVE_SHOULDER = 6.0F;
     private final BedrockPlayerModelMetadata metadata;
     private final FirstPersonHostMeshPolicy firstPersonHostMeshPolicy;
 
@@ -126,14 +124,36 @@ public final class AttachableHostContext {
     }
 
     public Matrix4f firstPersonAttachmentMatrix(BedrockPlayerModelMetadata.Bone bone) {
-        return BedrockTransformConvention.hostAttachment(
-                firstPersonWorldMatrix(bone), bindWorldMatrix(bone), bone.pivot());
+        return firstPersonAttachmentMatrix(bone, bone.pivot());
     }
 
     public Matrix4f firstPersonAttachmentMatrix(BedrockPlayerModelMetadata.Bone bone,
                                                 Vector3f anchorPixels) {
+        List<BedrockPlayerModelMetadata.Bone> chain = metadata.chainTo(bone);
+        for (BedrockPlayerModelMetadata.Bone ancestor : chain) {
+            if (ancestor.key().equals("right_arm") || ancestor.key().equals("left_arm")) {
+                // 绑定点使用当前骨骼坐标系，去掉绑定姿态会同时抹掉物品骨骼的初始旋转。
+                Matrix4f world = cameraForArm(ancestor).mul(worldMatrix(chain, true));
+                return placeAtAnchor(world, anchorPixels);
+            }
+        }
         return BedrockTransformConvention.hostAttachment(
                 firstPersonWorldMatrix(bone), bindWorldMatrix(bone), anchorPixels);
+    }
+
+    static Matrix4f placeAtAnchor(Matrix4f world, Vector3f anchorPixels) {
+        float unit = 1.0F / BedrockTransformConvention.PIXELS_PER_BLOCK;
+        return world.translate(anchorPixels.x * unit, anchorPixels.y * unit, anchorPixels.z * unit);
+    }
+
+    private static Matrix4f cameraAtHeight(float eyeY) {
+        return BedrockTransformConvention.blockbenchSceneToRenderSpace(new Matrix4f().lookAt(
+                0.0F, eyeY, 0.0F, 0.0F, eyeY, 10.0F, 0.0F, 1.0F, 0.0F));
+    }
+
+    static Matrix4f cameraForArm(BedrockPlayerModelMetadata.Bone arm) {
+        float shoulderY = BedrockTransformConvention.PLAYER_PRESENTATION_ORIGIN_Y - arm.pivot().y;
+        return cameraAtHeight(shoulderY + EYE_ABOVE_SHOULDER);
     }
 
     public FirstPersonHostMeshPolicy firstPersonHostMeshPolicy() {
@@ -148,7 +168,7 @@ public final class AttachableHostContext {
     public Matrix4f firstPersonArmRenderPrefix(BedrockPlayerModelMetadata.Bone armBone) {
         final String parentKey = armBone.parentKey();
         if (parentKey == null || parentKey.isBlank()) {
-            return firstPersonCameraMatrix();
+            return cameraForArm(armBone);
         }
         // PlayerModel's arm is flattened beneath root. ModelPart.render applies the arm's
         // complete current absolute transform itself, so the prefix contains only the semantic
@@ -161,7 +181,7 @@ public final class AttachableHostContext {
         // that absolute transform into the arm's semantic local space against the body's bind pose
         // before applying the current semantic parent chain. This matters for player geometries with
         // a non-identity body bind rotation/scale; omitting it silently skews or pins the arm.
-        return firstPersonWorldMatrix(parent)
+        return cameraForArm(armBone).mul(currentWorldMatrix(parent))
                 .mul(new Matrix4f(bindWorldMatrix(parent)).invert());
     }
 

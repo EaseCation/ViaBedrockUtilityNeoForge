@@ -322,13 +322,18 @@ public final class AttachableRuntimeManager {
                 () -> new AttachableRuntimeInstance(candidate.definition(), packs));
         runtime.update(owner, ownerEntity, item, hand, physicalArm, view, tick, partialTick);
 
-        final AttachableHostContext host = new AttachableHostContext(metadata, FirstPersonArms.policy(owner.uuid(), item.itemIdentifier(), hand));
+        final FirstPersonArms.Lease armLease = hostMeshRenderer == null ? null
+                : FirstPersonArms.current(owner.uuid(), item.itemIdentifier(), hand);
+        final AttachableHostContext host = new AttachableHostContext(metadata, armLease == null
+                ? FirstPersonHostMeshPolicy.HIDDEN : FirstPersonHostMeshPolicy.BOUND_ARM);
+        final FirstPersonHostMeshRenderer drawArm = armLease == null ? null
+                : () -> armLease.render(metadata, hostMeshRenderer);
         try {
             // An item can change after the client tick has already advanced the old hand runtime.
             // Prime the replacement with its current frame before submitting raw geometry.
             runtime.prepareFrame(tick, partialTick);
             runtime.advanceCurrentFrameTo(tick);
-            final boolean rendered = runtime.render(host, poses, buffers, packedLight, partialTick, hostMeshRenderer);
+            final boolean rendered = runtime.render(host, poses, buffers, packedLight, partialTick, drawArm);
             recordAttempt(key, tick, generation.generation(), item, view,
                     rendered ? AttemptStage.RENDERED : AttemptStage.RUNTIME_REJECTED,
                     candidateCount, candidate.definition().identifier(), runtime.lastRenderPasses,

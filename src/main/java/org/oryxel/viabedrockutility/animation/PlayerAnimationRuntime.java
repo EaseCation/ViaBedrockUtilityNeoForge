@@ -87,8 +87,12 @@ public final class PlayerAnimationRuntime {
 
     private void sample(IBoneModel model, PlayerAnimationState state, ViewInstance view) {
         Objects.requireNonNull(state, "state");
-        view.bindModel(model instanceof McBoneModel nativeModel
-                && nativeModel.getModel() instanceof PlayerModel playerModel ? playerModel : null);
+        // 第一人称基础动画的采样目标是镜头空间的展示模型，不是查询枢轴的实体骨架。
+        // 两个视角各自持有独立输入，只有第三人称从渲染模型绑定枢轴。显式姿态层自行绑定。
+        if (view == thirdPerson) {
+            view.bindModel(model instanceof McBoneModel nativeModel
+                    && nativeModel.getModel() instanceof PlayerModel playerModel ? playerModel : null);
+        }
         view.update(state, movementDistance.update(state));
         try {
             view.runtime.sample(model, state.partialTick(), view.scope, MoLangEvaluationContext.EMPTY);
