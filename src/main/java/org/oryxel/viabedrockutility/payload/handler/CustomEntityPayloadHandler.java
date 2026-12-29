@@ -401,7 +401,10 @@ public class CustomEntityPayloadHandler extends PayloadHandler {
                                      String nextState, String stopExpression, String controller,
                                      float blendOutTime) {
         try {
-            renderer.playAnimation(animation, nextState, stopExpression, controller, blendOutTime);
+            var level = Minecraft.getInstance().level;
+            var actor = level == null ? null : level.getEntity(playerUuid);
+            renderer.playAnimationFor(actor instanceof AbstractClientPlayer player ? player : null,
+                    animation, nextState, stopExpression, controller, blendOutTime);
         } catch (IllegalArgumentException exception) {
             // 校验在入队之前完成；无效指令保留原状态并报告资源或表达式错误。
             ViaBedrockUtilityNeoForge.LOGGER.warn(

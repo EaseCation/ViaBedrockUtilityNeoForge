@@ -9,6 +9,7 @@ import org.cube.converter.data.bedrock.BedrockEntityData.Scripts;
 import org.cube.converter.data.bedrock.BedrockEntityData.Scripts.Animate;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -20,48 +21,79 @@ import java.util.regex.Pattern;
  */
 final class ClassicPlayerProgram {
     private static final Pattern ORNAMENT = Pattern.compile("(?:controller_)?ornament(?:[1-9]|10)");
+    private static final Pattern EQUIPMENT = Pattern.compile(
+            "v\\.(bow|crossbow|trident|(?:diamond|golden|iron|netherite|stone|wooden)_sword)\\s*=\\s*"
+                    + "q\\.get_equipped_item_name\\('main_hand'\\)\\s*==\\s*'\\1';");
+    private static final Set<String> BASE_VARIABLES = Set.of(
+            "helmet_layer_visible", "leg_layer_visible", "boot_layer_visible", "chest_layer_visible",
+            "attack_body_rot_y", "tcos0", "first_person_rotation_factor", "first_person_item_rotation_factor",
+            "hand_bob", "map_angle", "item_use_duration", "item_use_normalized", "melee_spear_equipped",
+            "easecation_custom", "easecation_custom_spectator", "easecation_custom_armor_status",
+            "swords", "attack_anim_style", "defense_anim_style", "defense");
     private static final Set<String> JOINTS = Set.of("root", "waist", "body", "head", "leftarm", "rightarm",
             "leftleg", "rightleg", "leftitem", "rightitem");
 
     private final PackManager packs;
     private final BedrockEntityData definition;
-    private boolean supportsRoot;
-    private boolean standard = true;
-    private String channel;
+    private final boolean standard;
+    // 只追踪少量可证明已退出的显式通道。复杂控制器始终交给完整宿主。
+    private static final int MAX_CHANNELS = 4;
+    private final Map<String, Layer> layers = new HashMap<>();
     private boolean incompatible;
-    private boolean ownsBody;
-    private boolean simpleCommand;
-    private int fadeTicks;
-    private long readyAt;
+    private String channel;
+    private Layer onlyLayer;
+    private int fadeTicks = -1;
+    private long readyAt = Long.MIN_VALUE;
+    private Motion active;
+    private Motion inherited;
+
+    private enum Layer {
+        BODY,
+        PARTIAL,
+        OTHER
+    }
+
+    record Motion(String channel, String animation, PlayerAnimationOwner owner) {
+    }
 
     ClassicPlayerProgram(BedrockEntityData source, Map<String, String> overrides, PackManager packs) {
         this.packs = packs;
         Scripts scripts = source.getScripts();
+        boolean supported = true;
+        boolean root = false;
+        boolean armor = false;
+        int ornaments = 0;
         List<Animate> selected = new ArrayList<>(scripts.animates().size());
         for (Animate entry : scripts.animates()) {
             String name = entry.name();
             String alias = overrides.getOrDefault(name, source.getAnimations().get(name));
             if (name.equals("root") && "controller.animation.player.root".equals(alias)
                     && "!query.is_baby".equals(entry.expression())) {
-                supportsRoot = true;
+                root = true;
                 selected.add(new Animate(name, "!query.vbu_native_body && !query.is_baby"));
             } else if (entry.expression().isBlank() && ORNAMENT.matcher(name).matches()) {
+                ornaments++;
                 selected.add(new Animate(name, "!query.vbu_classic"));
             } else if (entry.expression().isBlank() && name.equals("armor_status")
                     && "animation.armor_status".equals(alias)) {
+                armor = true;
                 selected.add(new Animate(name, "!query.vbu_native_body"));
             } else {
                 // 幼体另有剧情控制器。普通成人不会进入该分支，幼体必须保留完整宿主。
-                standard &= "query.is_baby".equals(entry.expression());
+                supported &= "query.is_baby".equals(entry.expression());
                 selected.add(entry);
             }
         }
-        standard &= supportsRoot && scripts.pre_animation().stream().allMatch(ClassicPlayerProgram::assignment);
         List<String> pre = scripts.pre_animation();
-        if (standard && !pre.isEmpty()) {
-            // 只合并标准宿主的简单赋值。保留每条原始表达式及顺序，复杂脚本仍按原路径运行。
-            pre = List.of("query.vbu_native_body ? 0 : {" + String.join(" ", pre) + "};");
+        // 只有标准 EC 玩家定义会声明十对装扮槽和护甲状态。其他资源直接使用原始脚本。
+        standard = supported && root && armor && ornaments == 20 && !pre.isEmpty()
+                && pre.stream().allMatch(ClassicPlayerProgram::assignment);
+        if (!standard) {
+            definition = source;
+            return;
         }
+        // 保留简单赋值的表达式和顺序，复杂脚本已经在上面返回。
+        pre = List.of("query.vbu_native_body ? 0 : {" + String.join(" ", pre) + "};");
         Scripts gated = new Scripts(scripts.initialize(), pre, scripts.scale(), List.copyOf(selected));
         definition = new BedrockEntityData(source.getIdentifier(), gated, source.getControllers(),
                 source.getMaterials(), source.getAnimations(), source.getTextures(), source.getGeometries(),
@@ -69,14 +101,19 @@ final class ClassicPlayerProgram {
     }
 
     private static boolean assignment(String script) {
-        return (script.startsWith("variable.") || script.startsWith("v."))
+        // 服务端也会给大厅玩家下发圣符定义，只放行其同名装备比较。
+        if (EQUIPMENT.matcher(script).matches()) return true;
+        int separator = script.indexOf('=');
+        int start = script.startsWith("variable.") ? 9 : script.startsWith("v.") ? 2 : -1;
+        return start > 0 && separator > start && BASE_VARIABLES.contains(script.substring(start, separator).strip())
                 && script.endsWith(";") && script.indexOf(';') == script.length() - 1
                 && !script.contains("{") && !script.contains("}") && !script.contains("//")
-                && !script.contains("return") && script.indexOf('=') > 0;
+                && !script.contains("return") && !script.contains("->") && !script.contains("random")
+                && separator == script.lastIndexOf('=');
     }
 
     boolean nativeBase(PlayerAnimationState state) {
-        return standard && canReuse() && ordinary(state) && state.offHandIdentifier().isEmpty()
+        return canReuse() && settled(state.tick()) && ordinary(state) && state.offHandIdentifier().isEmpty()
                 && ClassicPlayers.allows(channel, state.mainHandIdentifier());
     }
 
@@ -84,24 +121,87 @@ final class ClassicPlayerProgram {
         return definition;
     }
 
+    // 一次性动作和带副作用的通道不能在重载后重放。只传递场景声明且由实时节拍驱动的循环。
+    void remember(String channel, String name, String next, String stop, PlayerAnimationOwner owner) {
+        if ("default".equals(next) && stop.isEmpty() && replayable(name)) {
+            active = new Motion(channel, name, owner);
+        }
+    }
+
+    void inherit(ClassicPlayerProgram previous) {
+        inherited = previous.inherited == null ? previous.active : previous.inherited;
+    }
+
+    Motion takeInherited(PlayerAnimationOwner owner) {
+        Motion motion = inherited;
+        inherited = null;
+        return motion != null && motion.owner().hasSameInstances(owner) ? motion : null;
+    }
+
+    void resume(PlayerAnimationRuntime runtime, PlayerAnimationState state) {
+        Motion motion = takeInherited(state.owner());
+        if (motion == null || !ClassicPlayers.allows(motion.channel(), "")
+                || !ModQueries.enabled(state.playerUuid(), "animation_owned_body")
+                || !replayable(motion.animation())) return;
+        runtime.playAnimation(motion.animation(), "default", "", motion.channel(), 0.0F);
+        active = motion;
+    }
+
+    boolean replayable(String name) {
+        AnimationDefinitions.AnimationData data = packs.getAnimationDefinitions().getAnimations().get(name);
+        if (data == null || data.compiled().boneAnimations().isEmpty()) return false;
+        Animation clip = data.animation();
+        return Boolean.TRUE.equals(clip.getLoop().getValue()) && clip.isResetBeforePlay()
+                && clip.getTimeline().isEmpty() && clip.getParticleEffects().isEmpty() && clip.getSoundEffects().isEmpty()
+                && clip.getTimePassExpression().contains("q.mod.");
+    }
+
     void command(String animation, String next, String stop, String controller, float blendSeconds) {
-        // 其他通道可以依赖基础动画。角色更换或资源代次切换前，保守保留完整求值。
-        if (channel != null && !channel.equals(controller)) incompatible = true;
-        channel = controller;
+        // 已通过宿主校验的新命令优先于换肤待恢复动作，包括首帧前收到的停止命令。
+        if (inherited != null && inherited.channel().equals(controller)) inherited = null;
+        if (active != null && active.channel().equals(controller)) active = null;
+        if (!standard || incompatible) return;
+        if (!"default".equals(next) || !stop.isEmpty() || definition.getAnimations().containsKey(controller)
+                || packs.getAnimationControllerDefinitions().getControllers().containsKey(controller)) {
+            incompatible = true;
+            return;
+        }
         AnimationDefinitions.AnimationData data = packs.getAnimationDefinitions().getAnimations().get(animation);
-        simpleCommand = data != null && !incompatible && "default".equals(next) && stop.isEmpty()
-                && !packs.getAnimationControllerDefinitions().getControllers().containsKey(controller)
-                && !definition.getAnimations().containsKey(controller)
-                && data.animation().getTimeline().isEmpty() && data.animation().getSoundEffects().isEmpty()
-                && data.animation().getParticleEffects().isEmpty()
-                && Boolean.TRUE.equals(data.animation().getLoop().getValue());
-        ownsBody = supportsRoot && simpleCommand && complete(data);
-        fadeTicks = (int) Math.ceil(blendSeconds * 20.0F);
-        readyAt = Long.MIN_VALUE;
+        Animation clip = data == null ? null : data.animation();
+        boolean simple = clip != null && Boolean.TRUE.equals(clip.getLoop().getValue())
+                && clip.getTimeline().isEmpty() && clip.getSoundEffects().isEmpty() && clip.getParticleEffects().isEmpty()
+                && clip.getStartDelay().isBlank() && clip.getLoopDelay().isBlank();
+
+        // 仅在该通道显式收到无骨骼、无副作用的空循环后撤销阻塞。单次动画不能靠推测时长提前移除。
+        if (simple && data.compiled().boneAnimations().isEmpty() && !clip.isResetBeforePlay()
+                && clip.getTimePassExpression().isBlank() && clip.getBlendWeightExpression().isBlank()) {
+            if (layers.remove(controller) == null) return;
+        } else {
+            if (layers.size() >= MAX_CHANNELS && !layers.containsKey(controller)) {
+                incompatible = true;
+                return;
+            }
+            Layer layer = Layer.OTHER;
+            if (simple && clip.getTimePassExpression().contains("q.mod.")) {
+                layer = complete(data) ? Layer.BODY : Layer.PARTIAL;
+            }
+            layers.put(controller, layer);
+        }
+        channel = layers.size() == 1 ? layers.keySet().iterator().next() : null;
+        onlyLayer = channel == null ? null : layers.get(channel);
+        fadeTicks = Math.max(fadeTicks, (int) Math.ceil(blendSeconds * 20.0F));
     }
 
     boolean canReuse() {
-        return supportsRoot && (channel == null || simpleCommand);
+        return standard && !incompatible && (layers.isEmpty() || onlyLayer == Layer.BODY || onlyLayer == Layer.PARTIAL);
+    }
+
+    boolean settled(long tick) {
+        if (fadeTicks >= 0) {
+            readyAt = Math.max(readyAt, tick + fadeTicks + 1L);
+            fadeTicks = -1;
+        }
+        return tick >= readyAt;
     }
 
     private static boolean complete(AnimationDefinitions.AnimationData data) {
@@ -112,9 +212,7 @@ final class ClassicPlayerProgram {
     }
 
     boolean skipRoot(PlayerAnimationState state, boolean enabled) {
-        if (!ownsBody) return false;
-        if (readyAt == Long.MIN_VALUE) readyAt = state.tick() + fadeTicks + 1L;
-        return enabled && state.tick() >= readyAt && ordinary(state);
+        return onlyLayer == Layer.BODY && !incompatible && settled(state.tick()) && enabled && ordinary(state);
     }
 
     static boolean ordinary(PlayerAnimationState state) {

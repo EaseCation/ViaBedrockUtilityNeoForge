@@ -40,28 +40,19 @@ final class MinecraftBedrockPoseProvider implements BedrockPoseProvider {
         final var level = minecraft.level;
         if (level == null) return BedrockPoseSnapshot.unresolved(Long.MIN_VALUE);
         final long tick = level.getGameTime();
-        Entity entity = level.getPlayerByUUID(placement.ownerUuid());
-        if (entity == null) {
-            for (Entity candidate : level.entitiesForRendering()) {
-                if (!candidate.isRemoved() && candidate.getUUID().equals(placement.ownerUuid())) {
-                    entity = candidate;
-                    break;
-                }
-            }
-        }
-        if (entity == null) return BedrockPoseSnapshot.unresolved(tick);
+        Entity entity = level.getEntity(placement.ownerUuid());
+        if (entity == null || entity.isRemoved()) return BedrockPoseSnapshot.unresolved(tick);
 
-        final Entity resolvedEntity = entity;
         return samples.compute(placement, (ignored, previous) -> {
             if (previous != null && previous.valid() && previous.tick() == tick) return previous;
-            final BedrockPoseSnapshot raw = resolveUncached(resolvedEntity, placement, tick);
+            final BedrockPoseSnapshot raw = resolveUncached(entity, placement, tick);
             if (!raw.valid()) return raw;
             final Vector3f velocity;
             if (previous != null && previous.valid() && tick > previous.tick()) {
                 velocity = raw.position().sub(previous.position())
                         .mul(20.0F / (float) (tick - previous.tick()));
             } else {
-                velocity = entityVelocity(resolvedEntity);
+                velocity = entityVelocity(entity);
             }
             return new BedrockPoseSnapshot(raw.position(), raw.rotation(), raw.simulationRotation(),
                     raw.continuationRotation(), raw.scale(), velocity, tick, true);

@@ -11,6 +11,7 @@ import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.IntBinaryOperator;
 
 /**
  * 从合并后的玩家图集挑出基础皮肤。SkinMerge 保留同名骨骼原有方块在前，
@@ -31,10 +32,15 @@ public final class ClassicSkinProjection {
         return BundledPlayerModelFactory.template(slim);
     }
 
+    public static boolean slim(JsonObject projection) {
+        JsonObject entity = projection.getAsJsonArray("minecraft:geometry").get(0).getAsJsonObject();
+        return "geometry.humanoid.customSlim".equals(entity.getAsJsonObject("description").get("identifier").getAsString());
+    }
+
     public static PlayerModel build(JsonObject projection) {
         BedrockGeometryModel geometry = BedrockGeometryModel.fromJson(projection).getFirst();
         return (PlayerModel) GeometryUtil.buildModel(geometry, true,
-                geometry.getIdentifier().equals("geometry.humanoid.customSlim"), geometry.getIdentifier());
+                slim(projection), geometry.getIdentifier());
     }
 
     public static JsonObject project(JsonObject source, String id) {
@@ -115,6 +121,42 @@ public final class ClassicSkinProjection {
         description.addProperty("texture_width", edge);
         description.addProperty("texture_height", edge);
         return copy;
+    }
+
+    /**
+     * 只用于已经通过 inAtlas 边界检查的方盒。只移除全透明的第二层方块，保留骨骼、挂点和皮肤开关。
+     * 有任意半透明像素就保留原混合路径。读取源图在上传时完成，不在绘制中回读。
+     */
+    public static boolean opaqueBody(JsonObject layout, int x, int y, IntBinaryOperator readColor) {
+        JsonObject entry = layout.getAsJsonArray("minecraft:geometry").get(0).getAsJsonObject();
+        boolean binary = true;
+        for (JsonElement element : entry.getAsJsonArray("bones")) {
+            JsonObject part = element.getAsJsonObject();
+            if (!(part.get("cubes") instanceof JsonArray cubes)) continue;
+            boolean visible = false;
+            for (JsonElement value : cubes) {
+                JsonObject cube = value.getAsJsonObject();
+                JsonArray uv = cube.getAsJsonArray("uv");
+                JsonArray size = cube.getAsJsonArray("size");
+                int u = uv.get(0).getAsInt() - x;
+                int v = uv.get(1).getAsInt() - y;
+                int depth = size.get(2).getAsInt();
+                int width = 2 * (size.get(0).getAsInt() + depth);
+                int height = depth + size.get(1).getAsInt();
+                if (uv.get(0).getAsFloat() != u + x || uv.get(1).getAsFloat() != v + y) return false;
+                for (int row = v; row < v + height; row++) {
+                    for (int col = u; col < u + width; col++) {
+                        int alpha = readColor.applyAsInt(col, row) >>> 24;
+                        if (alpha != 0) {
+                            visible = true;
+                            if (alpha != 255) binary = false;
+                        }
+                    }
+                }
+            }
+            if (!visible && !BODY.contains(name(part))) part.remove("cubes");
+        }
+        return binary;
     }
 
     private static String name(JsonObject bone) {

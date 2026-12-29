@@ -88,7 +88,13 @@ public final class BundledPlayerModelFactory {
             switch (name) {
                 case "leftarm", "leftsleeve" -> makeSlimArm(bone, false);
                 case "rightarm", "rightsleeve" -> makeSlimArm(bone, true);
-                case "leftitem", "rightitem" -> set(bone.getAsJsonArray("pivot"), 1, 14.5F);
+                case "leftitem", "rightitem" -> {
+                    set(bone.getAsJsonArray("pivot"), 1, 14.5F);
+                    if (bone.get("locators") instanceof JsonObject locators
+                            && locators.get("lead_hold") instanceof JsonArray anchor) {
+                        set(anchor, 1, 14.5F);
+                    }
+                }
                 default -> {
                 }
             }

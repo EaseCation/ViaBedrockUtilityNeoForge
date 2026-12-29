@@ -241,16 +241,8 @@ public final class BedrockParticleRuntime {
         final Minecraft minecraft = Minecraft.getInstance();
         final var level = minecraft.level;
         if (level == null) return Map.of();
-        Entity entity = level.getPlayerByUUID(bound.ownerUuid());
-        if (entity == null) {
-            for (Entity candidate : level.entitiesForRendering()) {
-                if (!candidate.isRemoved() && candidate.getUUID().equals(bound.ownerUuid())) {
-                    entity = candidate;
-                    break;
-                }
-            }
-        }
-        if (entity == null) return Map.of();
+        Entity entity = level.getEntity(bound.ownerUuid());
+        if (entity == null || entity.isRemoved()) return Map.of();
         final Map<String, Float> values = new LinkedHashMap<>();
         final float bodyYaw = entity instanceof LivingEntity living ? living.yBodyRot : entity.getYRot();
         values.put("target_x_rotation", entity.getXRot());

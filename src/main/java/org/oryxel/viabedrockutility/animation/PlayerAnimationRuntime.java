@@ -63,13 +63,15 @@ public final class PlayerAnimationRuntime {
     public void sampleThirdPerson(PlayerModel model, PlayerAnimationState state, boolean classic) {
         bind(model);
         boolean remote = classic && state.owner().remote() && !PlayerPoseLayers.hasActive(state.playerUuid());
-        boolean allowOwned = remote && ModQueries.enabled(state.playerUuid(), "animation_owned_body");
         if (thirdPerson.runtime.lastTick() != state.tick()) {
             boolean nativeBase = remote && program.nativeBase(state);
             if (thirdPerson.nativeBase != nativeBase) cadence.clear();
             thirdPerson.nativeBase = nativeBase;
         }
-        boolean eligible = remote && !pendingCommand && program.canReuse()
+        // 带副手、自定义工具或其他场景的动作不得绕过标准输入判定。
+        boolean allowOwned = remote && thirdPerson.nativeBase
+                && ModQueries.enabled(state.playerUuid(), "animation_owned_body");
+        boolean eligible = remote && thirdPerson.nativeBase && !pendingCommand && program.canReuse()
                 && PlayerPoseCadence.eligible(state, LodConfig.getInstance())
                 && !ModQueries.enabled(state.playerUuid(), "animation_full_rate")
                 && !ModQueries.enabled(state.playerUuid(), "animation_camera_target");
@@ -85,6 +87,7 @@ public final class PlayerAnimationRuntime {
             return;
         }
         if (!eligible) cadence.clear();
+        cachedModel.nativeJoints(thirdPerson.nativeBase);
         if (thirdPerson.nativeBase) {
             retainNativeRotations(model);
         } else {
@@ -134,6 +137,18 @@ public final class PlayerAnimationRuntime {
         sample(model, state, thirdPerson);
     }
 
+    public void inheritMotion(PlayerAnimationRuntime previous) {
+        if (previous != null && previous != this) program.inherit(previous.program);
+    }
+
+    public void rememberMotion(String channel, String name, String next, String stop, PlayerAnimationOwner owner) {
+        program.remember(channel, name, next, stop, owner);
+    }
+
+    public void resumeMotion(PlayerAnimationState state) {
+        program.resume(this, state);
+    }
+
     public void playAnimation(String animation, String nextState, String stopExpression,
                               String controller, float blendOutTime) {
         firstPerson.runtime.playAnimation(animation, nextState, stopExpression, controller, blendOutTime);
@@ -147,6 +162,7 @@ public final class PlayerAnimationRuntime {
         Objects.requireNonNull(state, "state");
         bind(model);
         cadence.clear();
+        cachedModel.nativeJoints(false);
         resetVanillaHostPose(model);
         sample(cachedModel, state, view);
     }

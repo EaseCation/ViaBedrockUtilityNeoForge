@@ -93,6 +93,19 @@ class ClassicSkinProjectionTest {
     }
 
     @Test
+    void transparentOuterLayerKeepsItsBoneAndPartialAlphaRequiresBlending() {
+        JsonObject source = ClassicSkinProjection.bundled(true);
+        JsonObject blank = ClassicSkinProjection.inAtlas(source, 64, 64, 131, 391, 1040);
+        assertTrue(ClassicSkinProjection.opaqueBody(blank, 131, 391, (x, y) -> 0));
+        assertFalse(bone(blank, "leftsleeve").has("cubes"));
+        assertTrue(bone(blank, "leftarm").has("cubes"));
+        assertDoesNotThrow(() -> ClassicSkinProjection.build(blank));
+        JsonObject tinted = ClassicSkinProjection.inAtlas(source, 64, 64, 1, 1, 1040);
+        assertFalse(ClassicSkinProjection.opaqueBody(tinted, 1, 1, (x, y) -> x == 5 && y == 5 ? 0x80304050 : -1));
+        assertTrue(bone(tinted, "leftsleeve").has("cubes"));
+    }
+
+    @Test
     void ignoresUnknownActorsAndDoesNotInventASecondLayer() {
         JsonObject source = source(false);
         bone(source, "leftSleeve").remove("cubes");

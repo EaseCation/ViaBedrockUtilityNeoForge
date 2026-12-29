@@ -3,6 +3,7 @@ package org.oryxel.viabedrockutility.adapter;
 import net.easecation.bedrockmotion.model.IBoneModel;
 import net.easecation.bedrockmotion.model.IBoneTarget;
 import net.minecraft.client.model.Model;
+import net.minecraft.client.model.PlayerModel;
 import net.minecraft.client.model.geom.ModelPart;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
@@ -19,6 +20,7 @@ public class McBoneModel implements IBoneModel {
     private final ModelPart[] modelParts;
     private Map<String, IBoneTarget> boneIndex;
     private List<IBoneTarget> allBones;
+    private boolean nativeJoints;
 
     public McBoneModel(Model model) {
         this.model = model;
@@ -48,10 +50,21 @@ public class McBoneModel implements IBoneModel {
         return allBones;
     }
 
+    public void nativeJoints(boolean enabled) {
+        nativeJoints = enabled;
+    }
+
     @Override
     public void resetAllBones() {
         for (int i = 0; i < this.modelParts.length; i++) {
             ((IModelPart) (Object) this.modelParts[i]).viaBedrockUtility$resetToDefaultPose();
+        }
+        // 只有挥手攻击等原版姿势会把躯干转角同时写进手臂。保留肩膀的位移，
+        // 头和手臂不再额外继承一遍躯干旋转。后续覆盖动画仍能逐骨骼清除此标记。
+        if (nativeJoints && model instanceof PlayerModel player && player.body.yRot != 0.0F) {
+            ((IModelPart) (Object) player.head).viaBedrockUtility$setEntityRelativeRotation(true);
+            ((IModelPart) (Object) player.leftArm).viaBedrockUtility$setEntityRelativeRotation(true);
+            ((IModelPart) (Object) player.rightArm).viaBedrockUtility$setEntityRelativeRotation(true);
         }
     }
 

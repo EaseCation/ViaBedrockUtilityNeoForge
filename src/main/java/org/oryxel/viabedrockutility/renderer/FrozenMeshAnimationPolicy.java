@@ -5,7 +5,8 @@ import team.unnamed.mocha.runtime.value.MutableObjectBinding;
 final class FrozenMeshAnimationPolicy {
     /** 只对当前实体生效。撤回变量后，下一次绘制恢复用户原有的距离与预算策略。 */
     static boolean fullRate(MutableObjectBinding queries) {
-        return queries != null && queries.get("animation_full_rate").getAsNumber() > 0.5;
+        return queries != null && (queries.get("animation_full_rate").getAsNumber() > 0.5
+                || queries.get("animation_camera_target").getAsNumber() > 0.5);
     }
 
     static final long QUERY_REBAKE_STABLE_NANOS = 100_000_000L;

@@ -27,9 +27,13 @@ public final class RigidMeshMaterials {
     private static Object irisPipeline;
     private static boolean shaders;
     private RigidMeshMaterials() {}
+    static boolean shaderPack() {
+        return IRIS && RigidMeshIris.active();
+    }
+
     static void refresh() {
         Object token = IRIS ? RigidMeshIris.pipeline() : null;
-        boolean enabled = IRIS && RigidMeshIris.active();
+        boolean enabled = shaderPack();
         if (token != irisPipeline || enabled != shaders) {
             clear(); irisPipeline = token; shaders = enabled;
         }

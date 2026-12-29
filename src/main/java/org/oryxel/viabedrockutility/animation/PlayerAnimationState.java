@@ -124,7 +124,9 @@ public record PlayerAnimationState(
         float verticalSpeed = (float) movement.y * 20.0F;
         final EntityRenderer<?, ?> renderer = ViaBedrockUtility.getInstance().getPayloadHandler()
                 .cachedPlayerRenderer(player.getUUID());
+        boolean slim = player.getSkin().model() == PlayerSkin.Model.SLIM;
         if (renderer instanceof CustomPlayerRenderer customRenderer) {
+            if (customRenderer.isClassic()) slim = customRenderer.slim();
             final BedrockEntityMotion motion = customRenderer.motionState(player);
             walkPosition = motion.modifiedDistanceMoved(partialTick);
             walkSpeed = motion.modifiedMoveSpeed(partialTick, player.isBaby());
@@ -143,7 +145,7 @@ public record PlayerAnimationState(
                 identifier(mainHand), identifier(offHand), tags(mainHand),
                 player.tickCount + partialTick, walkPosition, walkSpeed, attackTime,
                 pitch, headYaw, bodyYaw, swimAmount, (float) distance, armHeight,
-                player.getSkin().model() == PlayerSkin.Model.SLIM,
+                slim,
                 player.isAlive(), player.onGround(), player.isPassenger(), player.isCrouching(),
                 player.isSleeping(), player.isVisuallySwimming(), player.isFallFlying(),
                 player.isBaby(), player.isSpectator(), player.isUsingItem(), player.isBlocking(),

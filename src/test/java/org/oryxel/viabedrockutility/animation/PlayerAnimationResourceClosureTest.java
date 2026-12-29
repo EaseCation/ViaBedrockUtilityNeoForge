@@ -507,15 +507,95 @@ class PlayerAnimationResourceClosureTest {
         }
     }
 
-    @Test
-    @Tag("workspace-resources")
-    void classicHostPreservesRealDancePosesAcrossBlendCameraItemAndStop() {
+    private static PackManager classicPacks() {
         Path directory = Path.of(System.getProperty("vbu.workspaceRoot"),
                 "ec-deploy-assets", "resource-packs", "CodeFunCore");
         Path show = Arrays.stream(System.getProperty("vbu.playerPackStack", "").split(File.pathSeparator))
                 .filter(name -> name.endsWith("ec_dj_res.zip")).map(Path::of).findFirst()
                 .orElse(directory.resolve("ec_dj_res.zip"));
-        PackManager packs = new PackManager(List.of(content(directory.resolve("ec_hub.zip")), content(show)));
+        return new PackManager(List.of(content(directory.resolve("ec_hub.zip")), content(show)));
+    }
+
+    @Test
+    @Tag("workspace-resources")
+    void classicHostRecognizesBothSharedEquipmentStacks() {
+        Path directory = Path.of(System.getProperty("vbu.workspaceRoot"),
+                "ec-deploy-assets", "resource-packs", "CodeFunCore");
+        for (String name : List.of("rl_defense.zip", "rl_defense_ec_entity.zip")) {
+            var packs = new PackManager(List.of(content(directory.resolve("ec_hub.zip")),
+                    content(directory.resolve(name))));
+            var source = packs.getEntityDefinitions().getEntities().get("minecraft:player").entityData();
+            assertTrue(new ClassicPlayerProgram(source, Map.of(), packs).canReuse(), name);
+        }
+    }
+
+    @Test
+    @Tag("workspace-resources")
+    void classicHostInvalidatesPendingLoopsBeforeFirstDrawAndKeepsOtherChannels() {
+        PackManager packs = classicPacks();
+        var source = packs.getEntityDefinitions().getEntities().get("minecraft:player").entityData();
+        var host = new ClassicPlayerProgram(source, Map.of(), packs);
+        assertTrue(host.canReuse());
+        var other = new ClassicPlayerProgram(source, Map.of("root", "controller.animation.other"), packs);
+        assertTrue(other.definition() == source);
+        assertFalse(other.canReuse());
+        String channel = "ecclub_player_dance";
+        String clip = packs.getAnimationDefinitions().getAnimations().keySet().stream()
+                .filter(name -> name.startsWith("animation.dj_dance.") && host.replayable(name))
+                .findFirst().orElseThrow();
+        PlayerAnimationOwner owner = new PlayerAnimationOwner(PLAYER_INSTANCE, LEVEL_INSTANCE);
+        host.command(clip, "default", "", channel, 0.0F);
+        host.remember(channel, clip, "default", "", owner);
+        var after = new ClassicPlayerProgram(source, Map.of(), packs);
+        after.inherit(host);
+        after.command("animation.dj_dance.empty", "default", "", channel, 0.2F);
+        assertTrue(after.takeInherited(owner) == null);
+        after.inherit(host);
+        after.command("animation.humanoid.base_pose", "default", "", "other_channel", 0.0F);
+        assertEquals(clip, after.takeInherited(owner).animation());
+        assertTrue(after.takeInherited(owner) == null);
+        after.inherit(host);
+        assertTrue(after.takeInherited(new PlayerAnimationOwner(PLAYER_INSTANCE, new Object())) == null);
+        after.inherit(host);
+        assertTrue(after.takeInherited(new PlayerAnimationOwner(new Object(), LEVEL_INSTANCE)) == null);
+        host.command("animation.dj_dance.empty", "default", "", channel, 0.0F);
+        after.inherit(host);
+        assertTrue(after.takeInherited(owner) == null);
+    }
+
+    @Test
+    @Tag("workspace-resources")
+    void classicHostWaitsForEveryGestureAndItsBlendBeforeResuming() {
+        PackManager packs = classicPacks();
+        var source = packs.getEntityDefinitions().getEntities().get("minecraft:player").entityData();
+        var host = new ClassicPlayerProgram(source, Map.of(), packs);
+        String dance = "ecclub_player_dance";
+        String empty = "animation.dj_dance.empty";
+        host.command("animation.dj_dance.kazachok", "default", "", dance, 0.2F);
+        assertTrue(host.canReuse());
+        assertFalse(host.settled(1));
+        assertTrue(host.settled(6));
+        host.command("animation.humanoid.base_pose", "default", "", "toast", 0.1F);
+        host.command("animation.humanoid.base_pose", "default", "", "mix", 0.1F);
+        host.command(empty, "default", "", "toast", 0.1F);
+        assertFalse(host.canReuse());
+        host.command(empty, "default", "", "mix", 0.25F);
+        assertTrue(host.canReuse());
+        assertFalse(host.settled(25));
+        assertFalse(host.settled(30));
+        assertTrue(host.settled(31));
+        host.command(empty, "default", "", dance, 0.1F);
+        assertFalse(host.settled(32));
+        assertTrue(host.settled(35));
+        host.command("animation.humanoid.base_pose", "default", "q.is_sneaking", "gesture", 0.1F);
+        host.command(empty, "default", "", "gesture", 0);
+        assertFalse(host.canReuse());
+    }
+
+    @Test
+    @Tag("workspace-resources")
+    void classicHostPreservesRealDancePosesAcrossBlendCameraItemAndStop() {
+        PackManager packs = classicPacks();
         int checked = 0;
         int owned = 0;
         for (String clip : packs.getAnimationDefinitions().getAnimations().keySet()) {

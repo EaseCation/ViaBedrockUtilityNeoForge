@@ -1,5 +1,6 @@
 package org.oryxel.viabedrockutility.renderer;
 
+import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.entity.layers.PlayerItemInHandLayer;
 import net.minecraft.client.renderer.entity.player.PlayerRenderer;
@@ -12,6 +13,7 @@ import org.oryxel.viabedrockutility.item.BedrockItemIdentity;
 import com.mojang.blaze3d.vertex.PoseStack;
 import org.joml.Matrix4f;
 import net.easecation.bedrockmotion.pack.PackManager;
+import org.oryxel.viabedrockutility.animation.PlayerAnimationOwner;
 import org.oryxel.viabedrockutility.animation.PlayerAnimationRuntime;
 import org.oryxel.viabedrockutility.animation.PlayerAnimationRuntimeSlot;
 import org.oryxel.viabedrockutility.animation.PlayerAnimationState;
@@ -32,8 +34,12 @@ import java.lang.ref.WeakReference;
 public class CustomPlayerRenderer extends PlayerRenderer {
     private final ResourceLocation texture;
     private final PlayerModel completeModel;
+    private final boolean slim;
+    private PlayerModel directClassic;
+    private Runnable requestBatch;
     private PlayerModel classicModel;
     private ResourceLocation classicTexture;
+    private boolean classicBinary;
     private boolean classic;
     private final List<AnimatedSkinOverlay> overlays = new ArrayList<>();
     private final Map<Integer, AnimatedSkinOverlay> indexedOverlays = new java.util.HashMap<>();
@@ -66,6 +72,7 @@ public class CustomPlayerRenderer extends PlayerRenderer {
         this.texture = texture;
         this.classicTexture = texture;
         this.completeModel = this.model;
+        this.slim = slim;
         this.layers.removeIf(layer -> layer instanceof PlayerItemInHandLayer<?, ?>);
         this.addLayer(new BedrockPlayerPoseCaptureLayer(this));
         this.addLayer(new BedrockPlayerItemInHandLayer(this));
@@ -75,12 +82,29 @@ public class CustomPlayerRenderer extends PlayerRenderer {
     /** 两个外观共享同一玩家的动画状态、物品快照和图集，不能跨玩家复用可变模型。 */
     public void setClassicModel(PlayerModel standard) {
         this.classicModel = standard;
+        this.directClassic = standard;
     }
 
-    public void installClassicAtlas(PlayerModel model, ResourceLocation location) {
+    public void installClassicAtlas(PlayerModel model, ResourceLocation location, boolean binary) {
+        classicBinary = binary;
         classicModel = model;
         classicTexture = location;
         if (classic) this.model = model;
+    }
+
+    public void setClassicBatchRequest(Runnable request) {
+        requestBatch = request;
+    }
+
+    public void releaseClassicAtlas() {
+        classicModel = directClassic;
+        classicTexture = texture;
+        classicBinary = false;
+        if (classic) this.model = classicModel;
+    }
+
+    public boolean slim() {
+        return slim;
     }
 
     public boolean isClassic() {
@@ -94,13 +118,21 @@ public class CustomPlayerRenderer extends PlayerRenderer {
         return state;
     }
 
+    private void selectAppearance() {
+        classic = classicModel != null && ClassicPlayers.active();
+        this.model = classic ? classicModel : completeModel;
+    }
+
     @Override
     public void extractRenderState(AbstractClientPlayer player, PlayerRenderState state, float partialTick) {
         var attributionProfiler = net.minecraft.util.profiling.Profiler.get();
         attributionProfiler.push("ec:viabedrockutility/player/extract");
         try {
-        classic = classicModel != null && ClassicPlayers.active();
-        this.model = classic ? classicModel : completeModel;
+        selectAppearance();
+        if (classic && classicModel == directClassic && requestBatch != null
+                && player != Minecraft.getInstance().player && ClassicPlayers.allows(null, "")) {
+            requestBatch.run();
+        }
         super.extractRenderState(player, state, partialTick);
         final var attachables = ViaBedrockUtility.getInstance().getAttachableRuntimeManager();
         ((ICustomPlayerRendererHolder) state).viaBedrockUtility$setHandSnapshots(
@@ -122,6 +154,17 @@ public class CustomPlayerRenderer extends PlayerRenderer {
     @Override
     public ResourceLocation getTextureLocation(PlayerRenderState PlayerRenderState) {
         return classic ? classicTexture : texture;
+    }
+
+    @Override
+    protected RenderType getRenderType(PlayerRenderState state, boolean visible, boolean translucent, boolean glowing) {
+        // 全不透明或全透明像素不需要逐面排序。光影、隐身、半透明玩家和轮廓保持原版分支。
+        if (classic && classicBinary && visible && !translucent && !glowing && !state.isInvisible
+                && !((ICustomPlayerRendererHolder) state).viaBedrockUtility$isCustomSpectator()
+                && !RigidMeshMaterials.shaderPack()) {
+            return RenderType.entityCutoutNoCull(classicTexture);
+        }
+        return super.getRenderType(state, visible, translucent, glowing);
     }
 
     @Override
@@ -207,10 +250,30 @@ public class CustomPlayerRenderer extends PlayerRenderer {
 
     public void playAnimation(String animation, String nextState, String stopExpression,
                               String controller, float blendOutTime) {
-        final PlayerAnimationRuntime runtime = this.playerAnimationRuntime.current();
-        if (runtime != null) {
-            runtime.playAnimation(animation, nextState, stopExpression, controller, blendOutTime);
+        playAnimationFor(motionOwner.get(), animation, nextState, stopExpression, controller, blendOutTime);
+    }
+
+    public void playAnimationFor(AbstractClientPlayer player, String animation, String nextState,
+                                 String stopExpression, String controller, float blendOutTime) {
+        if (playerAnimationPacks == null) return;
+        // 角色可能仍处于镜头外。使用数据包对应的实例绑定，避免指令落在重生前的宿主上。
+        PlayerAnimationOwner owner = player == null ? null : new PlayerAnimationOwner(player, player.level());
+        PlayerAnimationRuntime runtime = owner == null ? playerAnimationRuntime.current() : bindAnimationRuntime(owner);
+        if (runtime == null) return;
+        runtime.playAnimation(animation, nextState, stopExpression, controller, blendOutTime);
+        if (owner != null && ClassicPlayers.allows(controller, "")) {
+            runtime.rememberMotion(controller, animation, nextState, stopExpression, owner);
         }
+    }
+
+    private PlayerAnimationRuntime bindAnimationRuntime(PlayerAnimationOwner owner) {
+        return playerAnimationRuntime.bind(owner,
+                () -> new PlayerAnimationRuntime(playerAnimationPacks, playerAnimationOverrides));
+    }
+
+    public void inheritMotion(CustomPlayerRenderer previous) {
+        PlayerAnimationRuntime runtime = playerAnimationRuntime.current();
+        if (runtime != null) runtime.inheritMotion(previous.playerAnimationRuntime.current());
     }
 
     public boolean setPlayerAnimationRuntime(PackManager packs, Map<String, String> animationOverrides) {
@@ -231,6 +294,7 @@ public class CustomPlayerRenderer extends PlayerRenderer {
         }
         this.playerAnimationPacks = packs;
         this.playerAnimationOverrides = nextOverrides;
+        nextRuntime.inheritMotion(playerAnimationRuntime.current());
         this.playerAnimationRuntime.replace(nextRuntime);
         return true;
     }
@@ -245,11 +309,14 @@ public class CustomPlayerRenderer extends PlayerRenderer {
         if (playerAnimationPacks == null || state == null) {
             return null;
         }
-        return playerAnimationRuntime.bind(state.owner(),
-                () -> new PlayerAnimationRuntime(playerAnimationPacks, playerAnimationOverrides));
+        PlayerAnimationRuntime runtime = bindAnimationRuntime(state.owner());
+        runtime.resumeMotion(state);
+        return runtime;
     }
 
     public boolean sampleFirstPerson(PlayerAnimationState state) {
+        // 第一人称没有必经第三人称的提取阶段。
+        selectAppearance();
         org.oryxel.viabedrockutility.animation.PlayerPoseLayers.begin(this.model);
         final PlayerAnimationRuntime runtime = playerAnimationRuntime(state);
         if (runtime != null) runtime.sampleFirstPerson(this.model, state, classic);

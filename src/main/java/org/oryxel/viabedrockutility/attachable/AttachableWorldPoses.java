@@ -81,7 +81,7 @@ public final class AttachableWorldPoses {
         public boolean isCurrent() {
             var client = Minecraft.getInstance(); var host = ViaBedrockUtility.getInstance();
             if (released || client.level == null || client.level != player.level() || player.isRemoved()
-                    || client.level.getPlayerByUUID(key.owner) != player || connection != host.getConnectionEpoch()
+                    || client.level.getEntity(key.owner) != player || connection != host.getConnectionEpoch()
                     || generation != host.getPackGeneration().generation()) return false;
             var held = BedrockItemIdentity.resolve(key.hand == AttachableQueryContext.LogicalHand.MAIN_HAND ? player.getMainHandItem() : player.getOffhandItem());
             return held != null && item.equals(held.toString());

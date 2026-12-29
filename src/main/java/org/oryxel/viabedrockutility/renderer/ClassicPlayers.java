@@ -18,7 +18,6 @@ public final class ClassicPlayers {
     private static String sceneChannel = "";
     private static Set<String> simpleItems = Set.of();
 
-
     private ClassicPlayers() {
     }
 
@@ -54,8 +53,8 @@ public final class ClassicPlayers {
     }
 
     public static boolean allows(String channel, String item) {
-        return SCENE.active(PlayerAppearance.AUTO, Minecraft.getInstance().level)
-                && (channel == null || channel.equals(sceneChannel))
+        return !sceneChannel.isEmpty() && (channel == null || channel.equals(sceneChannel))
+                && SCENE.active(PlayerAppearance.AUTO, Minecraft.getInstance().level)
                 && (item.isEmpty() || simpleItems.contains(item));
     }
 

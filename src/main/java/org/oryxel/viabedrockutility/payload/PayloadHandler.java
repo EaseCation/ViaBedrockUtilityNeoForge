@@ -668,6 +668,18 @@ public class PayloadHandler {
                     preparedPacks = packManager;
                     boolean bundled = HARDCODED_GEOMETRY_IDENTIFIERS.stream().anyMatch(
                             id -> id.equals(requiredGeometry) || requiredGeometry.startsWith(id + "."));
+                    if (mergedSkin != null) {
+                        try {
+                            classicLayout = ClassicSkinProjection.project(mergedSkin, requiredGeometry);
+                            if (classicLayout != null) slim = ClassicSkinProjection.slim(classicLayout);
+                        } catch (RuntimeException failure) {
+                            ViaBedrockUtilityNeoForge.LOGGER.warn(
+                                    "[Skin] Cannot project classic body for {}, retaining original model", player, failure);
+                            classicLayout = null;
+                        } finally {
+                            mergedSkin = null;
+                        }
+                    }
                     bundledSkin = bundled;
                     try { if (geometry != null) model = (PlayerModel) GeometryUtil.buildModel(geometry, true, slim); }
                     catch (RuntimeException failure) { if (!bundled) throw failure; }
@@ -681,10 +693,9 @@ public class PayloadHandler {
                     if (bundledSkin) {
                         renderer.setClassicModel(model);
                         if (geometry == null) classicLayout = ClassicSkinProjection.bundled(slim);
-                    } else if (mergedSkin != null) {
+                    } else if (classicLayout != null) {
                         try {
-                            classicLayout = ClassicSkinProjection.project(mergedSkin, requiredGeometry);
-                            if (classicLayout != null) renderer.setClassicModel(ClassicSkinProjection.build(classicLayout));
+                            renderer.setClassicModel(ClassicSkinProjection.build(classicLayout));
                         } catch (RuntimeException failure) {
                             classicLayout = null;
                             // 非标准皮肤的精简失败不能使已能显示的整张皮肤失效。
@@ -702,6 +713,9 @@ public class PayloadHandler {
                     if (builder != null) { builder.texture = identifier; builder.model = slim ? PlayerSkin.Model.SLIM : PlayerSkin.Model.WIDE; }
                     var cached = new CachedPlayerSkin(identifier, slim, info.getGeometryRaw(), info.getResourcePatch());
                     if (!registerTexture(identifier)) return false;
+                    if (cachedPlayerRenderers.get(player) instanceof CustomPlayerRenderer previous) {
+                        renderer.inheritMotion(previous);
+                    }
                     cachedPlayerRenderers.put(player, renderer);
                     classicSkins.offer(player, renderer, identifier, classicLayout);
                     cachedPlayerSkins.put(player, cached);

@@ -9,6 +9,15 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class FrozenMeshAnimationPolicyTest {
     @Test
+    void cameraTargetIsIndependentOfStageRole() {
+        MutableObjectBinding slot = new MutableObjectBinding();
+        slot.set("animation_camera_target", NumberValue.of(1.0));
+        assertTrue(FrozenMeshAnimationPolicy.fullRate(slot));
+        slot.set("animation_camera_target", null);
+        assertFalse(FrozenMeshAnimationPolicy.fullRate(slot));
+    }
+
+    @Test
     void fullRateFollowsTheCurrentRoleOnly() {
         MutableObjectBinding first = new MutableObjectBinding();
         MutableObjectBinding second = new MutableObjectBinding();

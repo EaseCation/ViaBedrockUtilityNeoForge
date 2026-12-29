@@ -5,6 +5,8 @@ import net.easecation.bedrockmotion.pack.PackManager;
 import net.easecation.bedrockmotion.pack.definitions.AttachableDefinitions;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.PlayerModel;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.entity.state.PlayerRenderState;
@@ -110,7 +112,7 @@ public final class AttachableRuntimeManager {
             // Visibility is not equipment ownership. A temporarily culled held item may keep
             // its clock, but an unequipped/removed owner must not continue an old controller or
             // resume it on re-equip. Read identity only; ammo/component updates do not restart it.
-            final var owner = minecraft.level.getPlayerByUUID(entry.getKey().ownerUuid());
+            final var owner = currentPlayer(minecraft.level, entry.getKey().ownerUuid());
             final ResourceLocation heldIdentifier = owner == null ? null : BedrockItemIdentity.resolve(
                     entry.getKey().hand() == AttachableQueryContext.LogicalHand.MAIN_HAND
                             ? owner.getMainHandItem() : owner.getOffhandItem());
@@ -250,6 +252,12 @@ public final class AttachableRuntimeManager {
                 && detached.render(item, displayContext, poses, buffers, packedLight, packedOverlay);
     }
 
+    // ClientLevel 的 UUID 索引按当前世界维护；按手或按帧遍历全部玩家会让同屏成本呈平方增长。
+    private static AbstractClientPlayer currentPlayer(ClientLevel level, UUID owner) {
+        if (level == null || owner == null) return null;
+        return level.getEntity(owner) instanceof AbstractClientPlayer player && !player.isRemoved() ? player : null;
+    }
+
     private AttachableRenderResult render(AttachableOwnerSnapshot owner, AttachableItemSnapshot item,
                                           AttachableQueryContext.LogicalHand hand, HumanoidArm physicalArm,
                                           AttachableQueryContext.ViewContext view, PlayerModel playerModel,
@@ -274,8 +282,7 @@ public final class AttachableRuntimeManager {
             return AttachableRenderResult.NOT_APPLICABLE;
         }
 
-        final Entity ownerEntity = minecraft.level == null || owner.uuid() == null
-                ? null : minecraft.level.getPlayerByUUID(owner.uuid());
+        final Entity ownerEntity = currentPlayer(minecraft.level, owner.uuid());
         final String itemIdentifier = item.itemIdentifier().toString();
         final int candidateCount = AttachableItems.candidates(packs.getAttachableDefinitions(), itemIdentifier).size();
         final AttachableCandidateMatcher.Candidate candidate =
