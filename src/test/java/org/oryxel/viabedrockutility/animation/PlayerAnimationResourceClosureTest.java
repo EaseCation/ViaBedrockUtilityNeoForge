@@ -3,6 +3,9 @@ package org.oryxel.viabedrockutility.animation;
 import com.google.gson.JsonParser;
 import net.easecation.bedrockmotion.animation.Animation;
 import net.easecation.bedrockmotion.animation.vanilla.AnimateBuilder;
+import net.easecation.bedrockmotion.animator.AnimationClock;
+import net.easecation.bedrockmotion.entity.ClientEntityAnimationRuntime;
+import net.easecation.bedrockmotion.model.AnimationEventListener;
 import net.easecation.bedrockmotion.model.IBoneModel;
 import net.easecation.bedrockmotion.model.IBoneTarget;
 import net.easecation.bedrockmotion.pack.PackManager;
@@ -502,6 +505,188 @@ class PlayerAnimationResourceClosureTest {
                 assertCompletePoseEquals(expected, actual);
             }
         }
+    }
+
+    @Test
+    @Tag("workspace-resources")
+    void classicHostPreservesRealDancePosesAcrossBlendCameraItemAndStop() {
+        Path directory = Path.of(System.getProperty("vbu.workspaceRoot"),
+                "ec-deploy-assets", "resource-packs", "CodeFunCore");
+        Path show = Arrays.stream(System.getProperty("vbu.playerPackStack", "").split(File.pathSeparator))
+                .filter(name -> name.endsWith("ec_dj_res.zip")).map(Path::of).findFirst()
+                .orElse(directory.resolve("ec_dj_res.zip"));
+        PackManager packs = new PackManager(List.of(content(directory.resolve("ec_hub.zip")), content(show)));
+        int checked = 0;
+        int owned = 0;
+        for (String clip : packs.getAnimationDefinitions().getAnimations().keySet()) {
+            if (!clip.startsWith("animation.dj_dance.") && !clip.startsWith("animation.dj_move.")) continue;
+            if (clip.endsWith(".empty")) continue;
+            PlayerAnimationRuntime reference = new PlayerAnimationRuntime(packs, Map.of());
+            PlayerAnimationRuntime candidate = new PlayerAnimationRuntime(packs, Map.of());
+            TestBoneModel expected = new TestBoneModel();
+            TestBoneModel actual = new TestBoneModel();
+            expected.bones.put("waist", new TestBone("waist"));
+            actual.bones.put("waist", new TestBone("waist"));
+            boolean skipped = false;
+            for (long tick = 0; tick < 35; tick++) {
+                if (tick == 1 || tick == 24) {
+                    String action = tick == 1 ? clip : "animation.dj_dance.empty";
+                    reference.playAnimation(action, "default", "", "ecclub_player_dance", 0.2F);
+                    candidate.playAnimation(action, "default", "", "ecclub_player_dance", 0.2F);
+                }
+                for (float alpha : new float[]{0, 0.5F}) {
+                    PlayerAnimationState state = tick == 12 ? stateUsingBow(tick)
+                            : stateAtPartial(PlayerAnimationState.View.THIRD_PERSON, tick,
+                            tick < 16 ? "easecation:lightstick_pink" : "", tick * 0.11F, 0.5F, 0.2F, alpha);
+                    boolean classic = tick < 18 || tick >= 22;
+                    reference.sampleThirdPerson(expected, state);
+                    candidate.sampleThirdPerson(actual, state, classic, true);
+                    assertCompletePoseEquals(expected, actual);
+                    boolean base = candidate.debugSnapshot().thirdPerson().runtime().playbacks().stream()
+                            .anyMatch(entry -> entry.shortName().equals("root"));
+                    if (!classic || tick < 6 || tick == 12 || tick >= 24 || clip.startsWith("animation.dj_move.")) {
+                        assertTrue(base, clip + " at " + tick);
+                    }
+                    skipped |= !base;
+                }
+            }
+            if (skipped) owned++;
+            checked++;
+        }
+        assertTrue(checked >= 12);
+        assertTrue(owned > 0, "No full-body animation qualified");
+    }
+
+    private enum PoseCase {
+        IDLE,
+        TURN,
+        WALK,
+        SPRINT,
+        JUMP,
+        ATTACK,
+        CROUCH,
+        RIDING,
+        SWIM,
+        CRAWL,
+        GLIDE,
+        SLEEP,
+        SPECTATOR,
+        BABY,
+        DEAD,
+        EAT,
+        MAP,
+        BOW,
+        CHARGING,
+        CHARGED,
+        SPEAR,
+        SHIELD,
+        SPYGLASS,
+        DRINK,
+        CARDS,
+        LIGHTSTICK
+    }
+
+    private static PlayerAnimationState pose(PoseCase type, PlayerAnimationState.View view,
+                                             HumanoidArm arm, boolean slim, int tick) {
+        boolean walking = type == PoseCase.WALK || type == PoseCase.SPRINT;
+        boolean swimming = type == PoseCase.SWIM || type == PoseCase.CRAWL;
+        boolean active = switch (type) {
+            case EAT, BOW, CHARGING, SPEAR, SHIELD, SPYGLASS, DRINK -> true;
+            default -> false;
+        };
+        String item = switch (type) {
+            case EAT -> "minecraft:apple";
+            case MAP -> "minecraft:filled_map";
+            case BOW -> "minecraft:bow";
+            case CHARGING, CHARGED -> "minecraft:crossbow";
+            case SPEAR -> "minecraft:trident";
+            case SPYGLASS -> "minecraft:spyglass";
+            case DRINK -> "easecation:club_drink_mint";
+            case CARDS -> "easecation:dj_hand_cards";
+            case LIGHTSTICK -> "easecation:lightstick_cyan";
+            default -> "";
+        };
+        boolean shield = type == PoseCase.SHIELD;
+        float walk = !walking ? 0.0F : type == PoseCase.SPRINT ? 1.0F : 0.5F;
+        return new PlayerAnimationState(
+                new UUID(10, 12), new PlayerAnimationOwner(PLAYER_INSTANCE, LEVEL_INSTANCE), view, tick,
+                0.35F, PlayerAnimationState.bedrockMainArm(view, arm),
+                shield ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND,
+                item, shield ? "minecraft:shield" : "", Set.of(),
+                tick + 0.35F, tick * walk, walk, type == PoseCase.ATTACK ? 0.45F : 0.0F,
+                type == PoseCase.TURN ? -37 : 5, type == PoseCase.TURN ? 65 : 12, 30,
+                swimming ? 1 : 0, 36, 1, slim, type != PoseCase.DEAD,
+                type != PoseCase.JUMP && type != PoseCase.GLIDE, type == PoseCase.RIDING, type == PoseCase.CROUCH,
+                type == PoseCase.SLEEP, swimming, type == PoseCase.GLIDE, type == PoseCase.BABY,
+                type == PoseCase.SPECTATOR, active, shield, type == PoseCase.CHARGING, type == PoseCase.BOW,
+                type == PoseCase.SPEAR, type == PoseCase.CHARGED, true, active ? 2 : 0,
+                active ? 12 : 0, active ? 32 : 0, active ? 1 : 0, active ? 0.45F : 0,
+                tick * 0.1 * walk, 0, walk * 0.1, type == PoseCase.JUMP ? 0.4 : 0, 0, walk * 2, 0);
+    }
+
+    @Test
+    @Tag("workspace-resources")
+    void playerProgramPreservesOriginalHostAcrossSpecialPosesAndViews() throws Exception {
+        Path directory = Path.of(System.getProperty("vbu.workspaceRoot"),
+                "ec-deploy-assets", "resource-packs", "CodeFunCore");
+        PackManager packs = new PackManager(List.of(content(directory.resolve("ec_hub.zip")),
+                content(directory.resolve("ec_dj_res.zip"))));
+        for (HumanoidArm arm : HumanoidArm.values()) {
+            for (boolean slim : new boolean[]{false, true}) {
+                for (PlayerAnimationState.View view : PlayerAnimationState.View.values()) {
+                    PlayerAnimationInputs input = new PlayerAnimationInputs();
+                    ClientEntityAnimationRuntime original = new ClientEntityAnimationRuntime(
+                            packs.getEntityDefinitions().getEntities().get("minecraft:player").entityData(),
+                            Map.of(), packs, new AnimationClock.Client(), new AnimationEventListener() {
+                        @Override
+                        public void onTimelineEvent(List<String> expressions) {
+                        }
+
+                        @Override
+                        public Scope getEntityScope() {
+                            return input.scope;
+                        }
+                    });
+                    PlayerAnimationRuntime player = new PlayerAnimationRuntime(packs, Map.of());
+                    PlayerAnimationRuntime.MovementDistance distance = new PlayerAnimationRuntime.MovementDistance();
+                    TestBoneModel expected = new TestBoneModel();
+                    TestBoneModel actual = new TestBoneModel();
+                    expected.bones.put("waist", new TestBone("waist"));
+                    actual.bones.put("waist", new TestBone("waist"));
+                    int tick = 0;
+                    for (PoseCase type : PoseCase.values()) {
+                        for (int repeat = 0; repeat < 4; repeat++) {
+                            PlayerAnimationState state = pose(type, view, arm, slim, ++tick);
+                            input.update(state, distance.update(state));
+                            original.tick(tick, state.partialTick(), input.scope, MoLangEvaluationContext.EMPTY,
+                                    ignored -> input.bindVariables(state));
+                            original.sample(expected, state.partialTick(), input.scope, MoLangEvaluationContext.EMPTY);
+                            if (view == PlayerAnimationState.View.THIRD_PERSON) {
+                                player.sampleThirdPerson(actual, state, repeat % 2 == 1, false);
+                            } else {
+                                player.sampleFirstPerson(actual, state);
+                            }
+                            assertCompletePoseEquals(expected, actual);
+                            for (String key : expected.bones.keySet()) {
+                                assertEquals(expected.bones.get(key).isEntityRelativeRotation(),
+                                        actual.bones.get(key).isEntityRelativeRotation(), type + " " + key);
+                                assertTrue(actual.rotation(key).isFinite(), type + " " + key);
+                            }
+                            if (view == PlayerAnimationState.View.FIRST_PERSON || state.usingItem() || swimmingPose(type)
+                                    || type == PoseCase.RIDING || type == PoseCase.CROUCH || type == PoseCase.GLIDE
+                                    || type == PoseCase.SLEEP || type == PoseCase.SPECTATOR || type == PoseCase.BABY
+                                    || type == PoseCase.DEAD || type == PoseCase.CHARGED) {
+                                assertFalse(ClassicPlayerProgram.ordinary(state), type.name());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private static boolean swimmingPose(PoseCase type) {
+        return type == PoseCase.SWIM || type == PoseCase.CRAWL;
     }
 
     private static void assertCompletePoseEquals(TestBoneModel expected, TestBoneModel actual) {

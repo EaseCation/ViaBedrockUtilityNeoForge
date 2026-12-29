@@ -39,6 +39,17 @@ class PlayerAnimationInputs {
         query.setFunction("rotation_to_camera", ignored -> 0.0D);
     }
 
+    // 普通原版基础姿态只接受由场景显式声明的动作通道。查询变量仍由当前玩家独占。
+    void updateNative(PlayerAnimationState next) {
+        state = next;
+        equippedItemName.state = next;
+        query.set("is_baby", NumberValue.zero());
+        query.set("life_time", Value.of(next.ageInTicks() / 20.0F));
+        query.set("frame_alpha", Value.of(next.partialTick()));
+        query.set("delta_time", Value.of(BedrockFrameTime.INSTANCE.deltaSeconds()));
+        variables.set("is_first_person", NumberValue.zero());
+    }
+
     void bindModel(net.minecraft.client.model.PlayerModel model) {
         modelMetadata = model == null ? null
                 : org.oryxel.viabedrockutility.renderer.BedrockPlayerModelMetadata.get(model);
@@ -179,6 +190,8 @@ class PlayerAnimationInputs {
         if (slot == null) {
             return false;
         }
+        if ("slot.weapon.mainhand".equals(slot) || "main_hand".equals(slot)) return false;
+        if ("slot.weapon.offhand".equals(slot) || "off_hand".equals(slot)) return true;
         final String normalized = slot.toLowerCase(Locale.ROOT)
                 .replace("_", "").replace(".", "").replace("-", "");
         return normalized.contains("offhand");

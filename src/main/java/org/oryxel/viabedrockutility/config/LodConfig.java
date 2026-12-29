@@ -279,22 +279,16 @@ public class LodConfig {
      * Checks tiers from farthest to nearest; enabled tiers have distance > 0.
      */
     public boolean shouldAnimate(double distance, int frameCounter) {
-        if (preset == Preset.HIGH_QUALITY) {
-            return true;
-        }
+        return frameCounter % animationInterval(distance) == 0;
+    }
 
-        // Check tiers from farthest to nearest
-        if (tier3.distance > 0 && distance > tier3.distance) {
-            return frameCounter % tier3.frameInterval == 0;
-        }
-        if (tier2.distance > 0 && distance > tier2.distance) {
-            return frameCounter % tier2.frameInterval == 0;
-        }
-        if (tier1.distance > 0 && distance > tier1.distance) {
-            return frameCounter % tier1.frameInterval == 0;
-        }
-
-        return true;
+    /** 共享现有档位，避免多个消费者独立降频造成节奏错位。 */
+    public int animationInterval(double distance) {
+        if (preset == Preset.HIGH_QUALITY) return 1;
+        if (tier3.distance > 0 && distance > tier3.distance) return Math.max(1, tier3.frameInterval);
+        if (tier2.distance > 0 && distance > tier2.distance) return Math.max(1, tier2.frameInterval);
+        if (tier1.distance > 0 && distance > tier1.distance) return Math.max(1, tier1.frameInterval);
+        return 1;
     }
 
     /**

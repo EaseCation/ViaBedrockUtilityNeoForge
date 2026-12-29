@@ -15,10 +15,14 @@ public final class BedrockPlayerParentPose {
             return;
         }
         final AttachableHostContext host = new AttachableHostContext(metadata);
-        final var bones = metadata.bones();
-        final boolean hasRelative = bones.stream().anyMatch(bone ->
-                ((IModelPart)(Object)bone.part()).viaBedrockUtility$isEntityRelativeRotation());
-        for (BedrockPlayerModelMetadata.Bone bone : bones) {
+        boolean hasRelative = false;
+        for (BedrockPlayerModelMetadata.Bone bone : metadata.bones()) {
+            if (((IModelPart) (Object) bone.part()).viaBedrockUtility$isEntityRelativeRotation()) {
+                hasRelative = true;
+                break;
+            }
+        }
+        for (BedrockPlayerModelMetadata.Bone bone : metadata.bones()) {
             ((IModelPart) (Object) bone.part()).viaBedrockUtility$setAbsoluteParentPose(
                     hasRelative ? host.absoluteParentPoseForRelativeChain(bone) : null);
             ((IModelPart) (Object) bone.part()).viaBedrockUtility$setParentPose(

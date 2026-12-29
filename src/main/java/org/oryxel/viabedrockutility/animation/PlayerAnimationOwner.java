@@ -1,5 +1,7 @@
 package org.oryxel.viabedrockutility.animation;
 
+import net.minecraft.client.player.RemotePlayer;
+
 import java.lang.ref.WeakReference;
 import java.util.Objects;
 
@@ -11,6 +13,10 @@ public final class PlayerAnimationOwner {
     public PlayerAnimationOwner(Object playerInstance, Object levelInstance) {
         this.playerInstance = new WeakReference<>(Objects.requireNonNull(playerInstance, "playerInstance"));
         this.levelInstance = new WeakReference<>(Objects.requireNonNull(levelInstance, "levelInstance"));
+    }
+
+    boolean remote() {
+        return playerInstance.get() instanceof RemotePlayer;
     }
 
     public boolean hasSameInstances(PlayerAnimationOwner other) {

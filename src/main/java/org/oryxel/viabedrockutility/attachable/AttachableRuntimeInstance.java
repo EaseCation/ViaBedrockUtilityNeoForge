@@ -45,6 +45,7 @@ import java.util.Set;
 final class AttachableRuntimeInstance implements AutoCloseable {
     private final AttachableDefinitions.AttachableDefinition definition;
     private final PackManager packs;
+    private BedrockPlayerModelMetadata.Bone lastHostBone;
     private final String queryIdentifier;
     private final AnimationClock.Client clock = new AnimationClock.Client();
     private final MutableObjectBinding variables = new MutableObjectBinding();
@@ -232,10 +233,15 @@ final class AttachableRuntimeInstance implements AutoCloseable {
         try {
         final List<RenderControllerEvaluator.EvaluatedRenderPass> passes =
                 animation.evaluateRenderPasses(frame.scope(), frame.context());
-        lastControllerStates = animation.controllers().entrySet().stream().collect(
-                java.util.stream.Collectors.toUnmodifiableMap(Map.Entry::getKey,
-                        entry -> String.valueOf(entry.getValue().currentStateName())));
-        lastRenderPasses = passes.stream().map(RenderControllerEvaluator.EvaluatedRenderPass::key).toList();
+        lastControllerStates = animation.controllers().isEmpty() ? Map.of()
+                : animation.controllers().entrySet().stream().collect(
+                        java.util.stream.Collectors.toUnmodifiableMap(Map.Entry::getKey,
+                                entry -> String.valueOf(entry.getValue().currentStateName())));
+        if (passes.size() != 1) {
+            lastRenderPasses = passes.stream().map(RenderControllerEvaluator.EvaluatedRenderPass::key).toList();
+        } else if (lastRenderPasses.size() != 1 || !lastRenderPasses.getFirst().equals(passes.getFirst().key())) {
+            lastRenderPasses = List.of(passes.getFirst().key());
+        }
         if (passes.isEmpty()) {
             lastFailure = "Render controller evaluation produced no passes";
             AttachableDebugLog.warnOnce(definition.identifier() + ":no-render-passes",
@@ -269,11 +275,16 @@ final class AttachableRuntimeInstance implements AutoCloseable {
                             + definition.identifier() + "; suppressing vanilla item", null);
             return false;
         }
-        lastBinding = planned.stream()
-                .flatMap(pass -> pass.rootBindings().entrySet().stream())
-                .map(entry -> entry.getKey() + "->" + entry.getValue())
-                .distinct()
-                .collect(java.util.stream.Collectors.joining(","));
+        if (planned.size() == 1 && planned.getFirst().rootBindings().size() == 1) {
+            Map.Entry<String, String> entry = planned.getFirst().rootBindings().firstEntry();
+            lastBinding = entry.getKey() + "->" + entry.getValue();
+        } else {
+            lastBinding = planned.stream()
+                    .flatMap(pass -> pass.rootBindings().entrySet().stream())
+                    .map(entry -> entry.getKey() + "->" + entry.getValue())
+                    .distinct()
+                    .collect(java.util.stream.Collectors.joining(","));
+        }
 
         // Phase 2 (commit): preflight passed, so this render owns the frame and never composites
         // with the vanilla item. The first-person host mesh commits exactly once, after preflight;
@@ -350,10 +361,13 @@ final class AttachableRuntimeInstance implements AutoCloseable {
         lastHostProfile = firstPerson
                 ? AttachableHostContext.FIRST_PERSON_PROFILE
                 : "third_person_bone_deformation";
-        lastSemanticChain = hostBone == null ? List.of("entity") : host.semanticChain(hostBone);
-        lastPresentationChain = hostBone == null ? List.of("entity") : host.presentationChain(hostBone);
-        lastPhysicalAnchorMatrix = new Matrix4f(physicalAnchor);
-        lastGeometryInstallationMatrix = new Matrix4f(geometryInstallation);
+        if (lastHostBone != hostBone || lastPhysicalAnchorMatrix == null) {
+            lastSemanticChain = hostBone == null ? List.of("entity") : host.semanticChain(hostBone);
+            lastPresentationChain = hostBone == null ? List.of("entity") : host.presentationChain(hostBone);
+            lastHostBone = hostBone;
+        }
+        lastPhysicalAnchorMatrix = physicalAnchor;
+        lastGeometryInstallationMatrix = geometryInstallation;
         try (var entitySpace = org.oryxel.viabedrockutility.renderer.BedrockEntityRenderSpace.enter(
                 poses, firstPerson ? AttachableHostContext.firstPersonCameraMatrix() : null)) {
         poses.mulPose(geometryInstallation);
@@ -633,6 +647,10 @@ final class AttachableRuntimeInstance implements AutoCloseable {
     }
 
     private static final class ModelState {
+        // 小模型逐骨骼创建独立绘制的成本高于写入原有批量缓冲。
+        // 限制在少量、分散的简单方块，材质、光照、UV 和挂点仍由同一个提交入口处理。
+        private static final int SMALL_MODEL_CUBES = 16;
+
         private final Model model;
         private final McBoneModel bones;
         private final Map<AttachableWorldPoses.Target, AttachableWorldPoses.Local> anchors;
@@ -655,11 +673,25 @@ final class AttachableRuntimeInstance implements AutoCloseable {
         void close() { if (rigid != null) rigid.close(); if (inheritance != null) inheritance.release(); }
         ModelState(Model model, McBoneModel bones, Map<AttachableWorldPoses.Target, AttachableWorldPoses.Local> anchors) {
             this.model = model; this.bones = bones; this.anchors = anchors;
+            rigidUnavailable = prefersBatch(model);
             materialSelectors = new AttachablePartSelectors(model, false);
             visibilitySelectors = new AttachablePartSelectors(model, true);
             materialFlags = new FlagSnapshots(model.allParts().size(), false);
             visibilityFlags = new FlagSnapshots(model.allParts().size(), true);
         }
+        private static boolean prefersBatch(Model model) {
+            int cubes = 0;
+            int groups = 0;
+            for (ModelPart part : model.allParts()) {
+                int count = ((IModelPart) (Object) part).viaBedrockUtility$getCuboids().size();
+                if (count == 0) continue;
+                cubes += count;
+                if (cubes > SMALL_MODEL_CUBES) return false;
+                groups++;
+            }
+            return groups >= 2 && cubes <= 4 * groups;
+        }
+
         Model model() { return model; }
         McBoneModel bones() { return bones; }
         Runnable inheritance(org.cube.converter.model.impl.bedrock.BedrockGeometryModel geometry,

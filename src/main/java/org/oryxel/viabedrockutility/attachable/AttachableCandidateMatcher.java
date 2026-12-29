@@ -20,17 +20,21 @@ final class AttachableCandidateMatcher {
                            AttachableItemSnapshot item,
                            AttachableQueryContext.LogicalHand hand, HumanoidArm arm,
                            AttachableQueryContext.ViewContext view, long tick, float partialTick) {
-        final List<Candidate> matches = new ArrayList<>();
-        for (AttachableDefinitions.AttachableDefinition definition :
-                AttachableItems.candidates(packs.getAttachableDefinitions(), item.itemIdentifier().toString())) {
-            final AttachableScopeFactory.RuntimeScope scope = AttachableScopeFactory.RuntimeScope.temporary(
-                    owner, ownerEntity, item, hand, arm, view, tick, partialTick, definition.identifier());
-            final String condition = definition.data().getItemConditions().get(item.itemIdentifier().toString());
+        String identifier = item.itemIdentifier().toString();
+        List<AttachableDefinitions.AttachableDefinition> candidates =
+                AttachableItems.candidates(packs.getAttachableDefinitions(), identifier);
+        List<Candidate> matches = new ArrayList<>(candidates.size());
+        for (AttachableDefinitions.AttachableDefinition definition : candidates) {
+            String condition = definition.data().getItemConditions().get(identifier);
             try {
-                if (condition == null || condition.isBlank()
-                        || MoLangEngine.eval(scope.scope(), scope.context(), condition).getAsBoolean()) {
-                    matches.add(new Candidate(definition));
+                // 无条件条目不需要临时求值环境。条件表达式仍读取当前持有者、手、视角和物品数据。
+                if (condition != null && !condition.isBlank()) {
+                    AttachableScopeFactory.RuntimeScope scope = AttachableScopeFactory.RuntimeScope.temporary(
+                            owner, ownerEntity, item, hand, arm, view, tick, partialTick, definition.identifier());
+                    if (!MoLangEngine.eval(scope.scope(), scope.context(), condition).getAsBoolean()) continue;
                 }
+                if (candidates.size() == 1) return new Candidate(definition);
+                matches.add(new Candidate(definition));
             } catch (Throwable throwable) {
                 AttachableDebugLog.warnOnce(definition.sourcePath() + ":item:" + condition,
                         "[Attachable] Item condition failed in " + definition.sourcePath(), throwable);

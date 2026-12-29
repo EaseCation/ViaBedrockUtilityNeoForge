@@ -54,6 +54,45 @@ class ClassicSkinProjectionTest {
     }
 
     @Test
+    void atlasTranslatesEveryBoxWithoutChangingTheOriginalOrArmShape() {
+        for (boolean slim : new boolean[]{false, true}) {
+            JsonObject body = ClassicSkinProjection.project(source(slim), SKIN);
+            JsonObject original = body.deepCopy();
+            JsonObject moved = ClassicSkinProjection.inAtlas(body, 128, 64, 911, 911, 1040);
+            assertNotNull(moved);
+            assertEquals(body, original);
+            for (int i = 0; i < first(body).getAsJsonArray("bones").size(); i++) {
+                JsonObject src = first(body).getAsJsonArray("bones").get(i).getAsJsonObject();
+                if (!src.has("cubes")) continue;
+                JsonObject dst = first(moved).getAsJsonArray("bones").get(i).getAsJsonObject();
+                JsonObject source = src.getAsJsonArray("cubes").get(0).getAsJsonObject();
+                JsonObject target = dst.getAsJsonArray("cubes").get(0).getAsJsonObject();
+                for (int axis = 0; axis < 2; axis++) {
+                    assertEquals(911 + source.getAsJsonArray("uv").get(axis).getAsInt(),
+                            target.getAsJsonArray("uv").get(axis).getAsInt());
+                }
+                assertEquals(source.get("size"), target.get("size"));
+                assertEquals(source.get("mirror"), target.get("mirror"));
+            }
+            assertEquals(1040, BedrockGeometryModel.fromJson(moved).getFirst().getTextureSize().getX());
+        }
+    }
+
+    @Test
+    void noReadOutsideASkinTileEvenWhenAnAtlasSlotIsReused() {
+        JsonObject body = ClassicSkinProjection.bundled(false);
+        assertNull(ClassicSkinProjection.inAtlas(body, 128, 64, 0, 0, 1040));
+        assertNull(ClassicSkinProjection.inAtlas(body, 64, 64, 1000, 0, 1040));
+        JsonObject head = bone(body, "head").getAsJsonArray("cubes").get(0).getAsJsonObject();
+        for (String uv : new String[]{"[-1,0]", "[33,0]", "[0,49]", "{}", "[0]"}) {
+            head.add("uv", JsonParser.parseString(uv));
+            assertNull(ClassicSkinProjection.inAtlas(body, 64, 64, 0, 0, 1040));
+        }
+        head.add("uv", JsonParser.parseString("[32,48]"));
+        assertNotNull(ClassicSkinProjection.inAtlas(body, 64, 64, 0, 0, 1040));
+    }
+
+    @Test
     void ignoresUnknownActorsAndDoesNotInventASecondLayer() {
         JsonObject source = source(false);
         bone(source, "leftSleeve").remove("cubes");

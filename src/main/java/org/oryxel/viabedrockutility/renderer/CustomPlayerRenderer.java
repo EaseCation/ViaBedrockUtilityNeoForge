@@ -33,6 +33,7 @@ public class CustomPlayerRenderer extends PlayerRenderer {
     private final ResourceLocation texture;
     private final PlayerModel completeModel;
     private PlayerModel classicModel;
+    private ResourceLocation classicTexture;
     private boolean classic;
     private final List<AnimatedSkinOverlay> overlays = new ArrayList<>();
     private final Map<Integer, AnimatedSkinOverlay> indexedOverlays = new java.util.HashMap<>();
@@ -63,6 +64,7 @@ public class CustomPlayerRenderer extends PlayerRenderer {
         }
 
         this.texture = texture;
+        this.classicTexture = texture;
         this.completeModel = this.model;
         this.layers.removeIf(layer -> layer instanceof PlayerItemInHandLayer<?, ?>);
         this.addLayer(new BedrockPlayerPoseCaptureLayer(this));
@@ -73,6 +75,12 @@ public class CustomPlayerRenderer extends PlayerRenderer {
     /** 两个外观共享同一玩家的动画状态、物品快照和图集，不能跨玩家复用可变模型。 */
     public void setClassicModel(PlayerModel standard) {
         this.classicModel = standard;
+    }
+
+    public void installClassicAtlas(PlayerModel model, ResourceLocation location) {
+        classicModel = model;
+        classicTexture = location;
+        if (classic) this.model = model;
     }
 
     public boolean isClassic() {
@@ -113,7 +121,7 @@ public class CustomPlayerRenderer extends PlayerRenderer {
 
     @Override
     public ResourceLocation getTextureLocation(PlayerRenderState PlayerRenderState) {
-        return this.texture;
+        return classic ? classicTexture : texture;
     }
 
     @Override
@@ -133,7 +141,7 @@ public class CustomPlayerRenderer extends PlayerRenderer {
     }
 
     public ResourceLocation getPlayerTexture() {
-        return this.texture;
+        return classic ? classicTexture : texture;
     }
 
     public PlayerModel getPlayerModel() {
@@ -244,7 +252,7 @@ public class CustomPlayerRenderer extends PlayerRenderer {
     public boolean sampleFirstPerson(PlayerAnimationState state) {
         org.oryxel.viabedrockutility.animation.PlayerPoseLayers.begin(this.model);
         final PlayerAnimationRuntime runtime = playerAnimationRuntime(state);
-        if (runtime != null) runtime.sampleFirstPerson(this.model, state);
+        if (runtime != null) runtime.sampleFirstPerson(this.model, state, classic);
         boolean layer = org.oryxel.viabedrockutility.animation.PlayerPoseLayers.sample(this.model, state);
         return runtime != null || layer;
     }

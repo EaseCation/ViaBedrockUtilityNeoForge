@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -28,6 +29,10 @@ public final class BedrockPlayerModelMetadata {
     private final Map<String, Bone> originalBones = new HashMap<>();
     private final Map<String, Vector3f> defaultBedrockPivots = new HashMap<>();
     private final boolean slim;
+    private final Map<Bone, List<Bone>> semanticChains = new IdentityHashMap<>();
+    private final Map<Bone, List<Bone>> presentationChains = new IdentityHashMap<>();
+    private List<Bone> orderedBones;
+
 
     public BedrockPlayerModelMetadata(boolean slim) {
         this.slim = slim;
@@ -35,6 +40,7 @@ public final class BedrockPlayerModelMetadata {
 
     public static void register(PlayerModel model, BedrockPlayerModelMetadata metadata) {
         BY_MODEL.put(model, metadata);
+        BedrockPlayerArmorPose.update(model);
     }
 
     public static BedrockPlayerModelMetadata get(PlayerModel model) {
@@ -70,6 +76,9 @@ public final class BedrockPlayerModelMetadata {
                 locators,
                 part
         );
+        orderedBones = null;
+        semanticChains.clear();
+        presentationChains.clear();
         bones.put(key, registered);
         originalBones.put(normalize(source.getName()), registered);
         // Query defaults are author coordinates, not animated pivots or Java's presentation origin.
@@ -115,7 +124,8 @@ public final class BedrockPlayerModelMetadata {
 
     /** Ordered immutable view used when publishing a complete player pose snapshot. */
     public List<Bone> bones() {
-        return List.copyOf(bones.values());
+        if (orderedBones == null) orderedBones = List.copyOf(bones.values());
+        return orderedBones;
     }
 
     public boolean slim() {
@@ -152,14 +162,17 @@ public final class BedrockPlayerModelMetadata {
     }
 
     public List<Bone> chainTo(Bone bone) {
-        return chainTo(bone, Bone::parentKey);
+        return cachedChain(bone, semanticChains, Bone::parentKey);
     }
 
     public List<Bone> presentationChainTo(Bone bone) {
-        return chainTo(bone, Bone::presentationParentKey);
+        return cachedChain(bone, presentationChains, Bone::presentationParentKey);
     }
 
-    private List<Bone> chainTo(Bone bone, Function<Bone, String> parentKey) {
+    // 仅缓存本模型的固定骨架拓扑。姿态、位置、缩放和显隐仍读取当帧值。
+    private List<Bone> cachedChain(Bone bone, Map<Bone, List<Bone>> chains, Function<Bone, String> parentKey) {
+        List<Bone> existing = chains.get(bone);
+        if (existing != null) return existing;
         if (bone == null) {
             return List.of();
         }
@@ -172,7 +185,9 @@ public final class BedrockPlayerModelMetadata {
             current = parent.isBlank() ? null : bones.get(parent);
         }
         Collections.reverse(reversed);
-        return reversed;
+        List<Bone> chain = List.copyOf(reversed);
+        if (bones.get(bone.key()) == bone) chains.put(bone, chain);
+        return chain;
     }
 
     public Bounds directChildBounds(Bone parent) {

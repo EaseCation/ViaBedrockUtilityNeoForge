@@ -2,6 +2,7 @@ package org.oryxel.viabedrockutility.animation;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.RemotePlayer;
+import org.oryxel.viabedrockutility.renderer.ClassicPlayers;
 import org.oryxel.viabedrockutility.config.LodConfig;
 import net.minecraft.world.entity.Entity;
 import team.unnamed.mocha.runtime.value.MutableObjectBinding;
@@ -36,6 +37,8 @@ public final class ModQueries {
         if (!(entity instanceof RemotePlayer)) {
             return true;
         }
+        // 经典玩家对最终姿态做一次采样，变量始终接收当前节拍，避免按两套时钟分别错帧。
+        if (ClassicPlayers.active() || enabled(entity.getUUID(), "animation_camera_target")) return true;
         LodConfig config = LodConfig.getInstance();
         if (config.getPreset() == LodConfig.Preset.HIGH_QUALITY) {
             return true;
@@ -80,6 +83,11 @@ public final class ModQueries {
         if (slot.written.isEmpty()) {
             ACTIVE.remove(entity.getUUID());
         }
+    }
+
+    static boolean enabled(UUID player, String key) {
+        Slot slot = ACTIVE.get(player);
+        return slot != null && slot.current() && slot.written.getOrDefault(key, 0.0) > 0.5;
     }
 
     /** 绑定到 {@code query.mod} 的对象；没有变量时为 null。 */

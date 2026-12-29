@@ -8,7 +8,6 @@ import org.oryxel.viabedrockutility.mixin.interfaces.IModelPart;
 import org.oryxel.viabedrockutility.renderer.CustomPlayerRenderer;
 import org.oryxel.viabedrockutility.animation.PlayerPoseLayers;
 import org.oryxel.viabedrockutility.renderer.BedrockPlayerParentPose;
-import org.oryxel.viabedrockutility.renderer.BedrockPlayerArmorPose;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -50,7 +49,9 @@ public abstract class PlayerEntityModelMixin {
                 .viaBedrockUtility$getPlayerAnimationState();
         final var model = (PlayerModel) (Object) this;
         if (runtime != null) {
-            runtime.sampleThirdPerson(model, snapshot);
+            boolean classic = ((ICustomPlayerRendererHolder) state).viaBedrockUtility$getCustomPlayerRenderer()
+                    instanceof CustomPlayerRenderer custom && custom.isClassic();
+            runtime.sampleThirdPerson(model, snapshot, classic);
         } else if (org.oryxel.viabedrockutility.renderer.BedrockPlayerModelMetadata.get(model) != null) {
             // Vanilla computes head look in actor space, independently of the torso ModelPart.
             // Restoring a Bedrock semantic body parent must not rotate/scale that look a second time.
@@ -59,7 +60,6 @@ public abstract class PlayerEntityModelMixin {
         }
         if (PlayerPoseLayers.sample(model, snapshot)) {
             BedrockPlayerParentPose.update(model);
-            BedrockPlayerArmorPose.update(model);
         }
     }
 

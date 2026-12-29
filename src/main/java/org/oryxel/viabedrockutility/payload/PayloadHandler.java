@@ -63,6 +63,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 @Getter
 public class PayloadHandler {
+    private final ClassicSkinAtlas classicSkins = new ClassicSkinAtlas();
     private final SkinWorkQueue skinWork = new SkinWorkQueue(256, 16, 128L * 1024 * 1024);
     private final Map<UUID, Long> skinTransfers = new HashMap<>();
     private final Map<UUID, Long> installedSkinTransfers = new HashMap<>();
@@ -117,6 +118,7 @@ public class PayloadHandler {
     /** Clears all state whose identity belongs to the retired network connection. */
     public void resetConnectionState() {
         skinWork.clear();
+        classicSkins.clear();
         skinTransfers.clear();
         installedSkinTransfers.clear();
         this.customEntityMotionEnabled = false;
@@ -503,6 +505,7 @@ public class PayloadHandler {
         profiler.push("ec:viabedrockutility/skin/pump");
         try { skinWork.pump(4, 2_000_000L, System::nanoTime); }
         finally { profiler.pop(); }
+        classicSkins.pump();
     }
 
     /** Commands cannot overtake a pending renderer replacement. A failed/replaced skin retires its commands. */
@@ -603,6 +606,7 @@ public class PayloadHandler {
         private final ResourceLocation identifier;
         private String requiredGeometry;
         private JsonObject mergedSkin;
+        private JsonObject classicLayout;
         private boolean bundledSkin;
         private boolean slim;
         private BedrockGeometryModel geometry;
@@ -676,10 +680,13 @@ public class PayloadHandler {
                     renderer = new CustomPlayerRenderer(EntityRendererContextUtil.build(Minecraft.getInstance()), model, slim, identifier);
                     if (bundledSkin) {
                         renderer.setClassicModel(model);
+                        if (geometry == null) classicLayout = ClassicSkinProjection.bundled(slim);
                     } else if (mergedSkin != null) {
                         try {
-                            renderer.setClassicModel(ClassicSkinProjection.create(mergedSkin, requiredGeometry));
+                            classicLayout = ClassicSkinProjection.project(mergedSkin, requiredGeometry);
+                            if (classicLayout != null) renderer.setClassicModel(ClassicSkinProjection.build(classicLayout));
                         } catch (RuntimeException failure) {
+                            classicLayout = null;
                             // 非标准皮肤的精简失败不能使已能显示的整张皮肤失效。
                             ViaBedrockUtilityNeoForge.LOGGER.warn(
                                     "[Skin] Cannot prepare classic body for {}, retaining original model", player, failure);
@@ -696,6 +703,7 @@ public class PayloadHandler {
                     var cached = new CachedPlayerSkin(identifier, slim, info.getGeometryRaw(), info.getResourcePatch());
                     if (!registerTexture(identifier)) return false;
                     cachedPlayerRenderers.put(player, renderer);
+                    classicSkins.offer(player, renderer, identifier, classicLayout);
                     cachedPlayerSkins.put(player, cached);
                     installedSkinTransfers.put(player, transfer);
                     if (entry != null) ((PlayerSkinFieldAccessor) entry).setPlayerSkin(builder::build);
@@ -796,6 +804,7 @@ public class PayloadHandler {
         installedSkinTransfers.remove(uuid);
         skinDebugLog.removed(uuid, clientTick(), "removePlayerCache");
         cachedPlayerRenderers.remove(uuid);
+        classicSkins.retire(uuid);
         cachedPlayerCapes.remove(uuid);
         cachedPlayerSkins.remove(uuid);
         cachedSkinInfo.remove(uuid);
