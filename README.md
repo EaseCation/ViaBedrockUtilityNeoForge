@@ -389,7 +389,7 @@ An attachable that declares no `item` is matched to the item of the same identif
 
 ### Per-entity `query.mod.*` values
 
-`ModQueries.publish(entity, values)` writes numeric `query.mod.<name>` values for one entity, like a Bedrock client script does every frame; `remove(entity, names)` withdraws them. Custom entities, the first- and third-person player animations and the attachables a player holds all read them, and unset names evaluate to 0. Meaning and timing belong to the caller. Values end with the entity or level. An entity with values never uses the frozen distance mesh, but distance LOD and the per-frame animation budget still apply. `PlayerPoseLayers` keeps its own declared parameters.
+`ModQueries.publish(entity, values)` writes numeric `query.mod.<name>` values for one entity, like a Bedrock client script does every frame; `remove(entity, names)` withdraws them. Custom entities, the first- and third-person player animations and the attachables a player holds all read them, and unset names evaluate to 0. Meaning and timing belong to the caller. Values end with the entity or level. An entity with values never uses the frozen distance mesh, but distance LOD and the per-frame animation budget still apply by default. Set `animation_full_rate` to 1 for a featured custom actor and remove it when the role ends. This bypasses VBU distance culling and both animation and pose mesh budgets while retaining frustum culling. For continuously updated remote player motion, call `ModQueries.shouldSampleMotion(entity, frame)` with the display frame counter. Always publish new roles immediately and withdraw ended roles even on skipped frames. `PlayerPoseLayers` keeps its own declared parameters.
 
 ### First-person arm behind an attachable
 

@@ -143,7 +143,9 @@ public class CustomEntityRenderer<T extends Entity> extends EntityRenderer<T, Cu
         ecPerf.push("ec:viabedrockutility/entity");
         try {
             // Distance-based render culling: completely skip rendering for very distant entities
-            if (LodConfig.getInstance().shouldSkipRender(state.getDistanceFromCamera())) {
+            // 只绕过本模组的距离裁剪，保留原有视锥判定。
+            boolean fullRate = FrozenMeshAnimationPolicy.fullRate(state.modQueries);
+            if (!fullRate && LodConfig.getInstance().shouldSkipRender(state.getDistanceFromCamera())) {
                 return;
             }
 
@@ -166,7 +168,8 @@ public class CustomEntityRenderer<T extends Entity> extends EntityRenderer<T, Cu
             boolean initializeFrozenPose = this.frozenState.requiresInitialPose(this.hasRetainedAnimatedPose);
 
             // Distance-based LOD: skip animation computation for distant entities (configurable)
-            boolean forceAnimationUpdate = initializeFrozenPose || this.explicitAnimationActive
+            // 骨骼和网格必须同步更新，关键实体不消耗普通实体的两项预算。
+            boolean forceAnimationUpdate = fullRate || initializeFrozenPose || this.explicitAnimationActive
                     || this.forcedDynamicAnimationFrames > 0;
             this.forceMeshRebuildThisFrame = forceAnimationUpdate;
             boolean shouldAnimate = forceAnimationUpdate || (!useFrozenPose

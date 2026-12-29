@@ -1,6 +1,8 @@
 package org.oryxel.viabedrockutility.animation;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.RemotePlayer;
+import org.oryxel.viabedrockutility.config.LodConfig;
 import net.minecraft.world.entity.Entity;
 import team.unnamed.mocha.runtime.value.MutableObjectBinding;
 import team.unnamed.mocha.runtime.value.NumberValue;
@@ -24,6 +26,23 @@ public final class ModQueries {
     private static final Map<UUID, Slot> ACTIVE = new HashMap<>();
 
     private ModQueries() {
+    }
+
+    /**
+     * 按相机距离抽样远端玩家的连续动作变量。首次写入、换动作或撤回由调用方立即处理。
+     * 自定义实体的渲染器已有预算与分档，不要对它们重复抽样。
+     */
+    public static boolean shouldSampleMotion(Entity entity, int frame) {
+        if (!(entity instanceof RemotePlayer)) {
+            return true;
+        }
+        LodConfig config = LodConfig.getInstance();
+        if (config.getPreset() == LodConfig.Preset.HIGH_QUALITY) {
+            return true;
+        }
+        double distance = Minecraft.getInstance().gameRenderer.getMainCamera().getPosition()
+                .distanceTo(entity.position());
+        return config.shouldAnimate(distance, frame + entity.getId());
     }
 
     /** 写入一组变量，名字不带 {@code query.mod.} 前缀；同一实体上没有提到的变量保持不变。 */

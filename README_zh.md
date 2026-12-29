@@ -56,6 +56,10 @@ ViaBedrock 在代理端完成 Bedrock → Java 协议转换，同时将 Java 版
 3. `CustomEntityRenderer` 每帧评估动画条件（MoLang 表达式作为混合权重），驱动骨骼动画
 4. 通过 LOD 系统按距离降低远处实体的动画更新频率
 
+客户端模组可用 `ModQueries.publish(entity, Map.of("animation_full_rate", 1.0))` 标记少量关键自定义实体。可见时每帧更新骨骼和姿态网格，跳过 VBU 的距离裁剪与两项预算，仍受视锥和游戏实体追踪范围限制。角色切换时用 `ModQueries.remove(entity, Set.of("animation_full_rate"))` 撤回，恢复玩家的 LOD 设置。
+
+远端玩家的连续动作可用 `ModQueries.shouldSampleMotion(entity, frame)` 按镜头距离抽样。每帧所有人共用同一帧号，按实体编号错开更新。首次发布、切换角色和撤回时不跳帧。
+
 ### 自定义玩家皮肤
 
 | 组件 | 说明 |

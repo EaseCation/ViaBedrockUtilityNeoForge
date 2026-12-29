@@ -1,11 +1,31 @@
 package org.oryxel.viabedrockutility.renderer;
 
 import org.junit.jupiter.api.Test;
+import team.unnamed.mocha.runtime.value.MutableObjectBinding;
+import team.unnamed.mocha.runtime.value.NumberValue;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class FrozenMeshAnimationPolicyTest {
+    @Test
+    void fullRateFollowsTheCurrentRoleOnly() {
+        MutableObjectBinding first = new MutableObjectBinding();
+        MutableObjectBinding second = new MutableObjectBinding();
+        first.set("dj_active", NumberValue.of(1.0));
+        assertFalse(FrozenMeshAnimationPolicy.fullRate(null));
+        assertFalse(FrozenMeshAnimationPolicy.fullRate(first));
+        first.set("animation_full_rate", NumberValue.of(1.0));
+        assertTrue(FrozenMeshAnimationPolicy.fullRate(first));
+        assertFalse(FrozenMeshAnimationPolicy.fullRate(second));
+        first.set("animation_full_rate", null);
+        second.set("animation_full_rate", NumberValue.of(1.0));
+        assertFalse(FrozenMeshAnimationPolicy.fullRate(first));
+        assertTrue(FrozenMeshAnimationPolicy.fullRate(second));
+        second.set("animation_full_rate", NumberValue.of(0.0));
+        assertFalse(FrozenMeshAnimationPolicy.fullRate(second));
+    }
+
     @Test
     void zeroDurationAnimationReleasesAfterOneRenderedFrame() {
         assertFalse(FrozenMeshAnimationPolicy.shouldReleaseExplicit(
