@@ -31,6 +31,9 @@ import java.lang.ref.WeakReference;
 
 public class CustomPlayerRenderer extends PlayerRenderer {
     private final ResourceLocation texture;
+    private final PlayerModel completeModel;
+    private PlayerModel classicModel;
+    private boolean classic;
     private final List<AnimatedSkinOverlay> overlays = new ArrayList<>();
     private final Map<Integer, AnimatedSkinOverlay> indexedOverlays = new java.util.HashMap<>();
     private volatile BedrockPlayerWorldPose thirdPersonPose;
@@ -60,10 +63,20 @@ public class CustomPlayerRenderer extends PlayerRenderer {
         }
 
         this.texture = texture;
+        this.completeModel = this.model;
         this.layers.removeIf(layer -> layer instanceof PlayerItemInHandLayer<?, ?>);
         this.addLayer(new BedrockPlayerPoseCaptureLayer(this));
         this.addLayer(new BedrockPlayerItemInHandLayer(this));
         this.addLayer(new AnimatedOverlayFeatureRenderer(this));
+    }
+
+    /** 两个外观共享同一玩家的动画状态、物品快照和图集，不能跨玩家复用可变模型。 */
+    public void setClassicModel(PlayerModel standard) {
+        this.classicModel = standard;
+    }
+
+    public boolean isClassic() {
+        return classic;
     }
 
     @Override
@@ -78,6 +91,8 @@ public class CustomPlayerRenderer extends PlayerRenderer {
         var attributionProfiler = net.minecraft.util.profiling.Profiler.get();
         attributionProfiler.push("ec:viabedrockutility/player/extract");
         try {
+        classic = classicModel != null && ClassicPlayers.active();
+        this.model = classic ? classicModel : completeModel;
         super.extractRenderState(player, state, partialTick);
         final var attachables = ViaBedrockUtility.getInstance().getAttachableRuntimeManager();
         ((ICustomPlayerRendererHolder) state).viaBedrockUtility$setHandSnapshots(
@@ -163,7 +178,7 @@ public class CustomPlayerRenderer extends PlayerRenderer {
     }
 
     public List<AnimatedSkinOverlay> getOverlays() {
-        return Collections.unmodifiableList(overlays);
+        return classic ? List.of() : Collections.unmodifiableList(overlays);
     }
 
     public void setOverlay(int index, AnimatedSkinOverlay overlay) {

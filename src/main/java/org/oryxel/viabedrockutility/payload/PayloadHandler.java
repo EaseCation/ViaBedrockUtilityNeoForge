@@ -50,6 +50,7 @@ import org.oryxel.viabedrockutility.renderer.AnimatedSkinOverlay;
 import org.oryxel.viabedrockutility.renderer.CustomPlayerRenderer;
 import org.oryxel.viabedrockutility.util.EntityRendererContextUtil;
 import org.oryxel.viabedrockutility.util.BundledPlayerModelFactory;
+import org.oryxel.viabedrockutility.util.ClassicSkinProjection;
 import org.oryxel.viabedrockutility.util.GeometryUtil;
 
 import org.oryxel.viabedrockutility.util.ImageUtil;
@@ -601,6 +602,8 @@ public class PayloadHandler {
         private final SkinInfo info;
         private final ResourceLocation identifier;
         private String requiredGeometry;
+        private JsonObject mergedSkin;
+        private boolean bundledSkin;
         private boolean slim;
         private BedrockGeometryModel geometry;
         private PlayerModel model;
@@ -641,7 +644,9 @@ public class PayloadHandler {
                     slim = requiredGeometry.startsWith("geometry.humanoid.customSlim");
                     if (!info.getGeometryRaw().isEmpty()) {
                         try {
-                            var geometries = BedrockGeometryModel.fromJson(JsonParser.parseString(info.getGeometryRaw()).getAsJsonObject());
+                            JsonObject raw = JsonParser.parseString(info.getGeometryRaw()).getAsJsonObject();
+                            var geometries = BedrockGeometryModel.fromJson(raw);
+                            if (ClassicSkinProjection.merged(requiredGeometry)) mergedSkin = raw;
                             if (!geometries.isEmpty()) {
                                 geometry = geometries.getFirst();
                                 for (var candidate : geometries) if (candidate.getIdentifier().equals(requiredGeometry)) {
@@ -659,6 +664,7 @@ public class PayloadHandler {
                     preparedPacks = packManager;
                     boolean bundled = HARDCODED_GEOMETRY_IDENTIFIERS.stream().anyMatch(
                             id -> id.equals(requiredGeometry) || requiredGeometry.startsWith(id + "."));
+                    bundledSkin = bundled;
                     try { if (geometry != null) model = (PlayerModel) GeometryUtil.buildModel(geometry, true, slim); }
                     catch (RuntimeException failure) { if (!bundled) throw failure; }
                     if (model == null) {
@@ -666,7 +672,20 @@ public class PayloadHandler {
                         model = BundledPlayerModelFactory.create(slim);
                     }
                 }
-                case 3 -> renderer = new CustomPlayerRenderer(EntityRendererContextUtil.build(Minecraft.getInstance()), model, slim, identifier);
+                case 3 -> {
+                    renderer = new CustomPlayerRenderer(EntityRendererContextUtil.build(Minecraft.getInstance()), model, slim, identifier);
+                    if (bundledSkin) {
+                        renderer.setClassicModel(model);
+                    } else if (mergedSkin != null) {
+                        try {
+                            renderer.setClassicModel(ClassicSkinProjection.create(mergedSkin, requiredGeometry));
+                        } catch (RuntimeException failure) {
+                            // 非标准皮肤的精简失败不能使已能显示的整张皮肤失效。
+                            ViaBedrockUtilityNeoForge.LOGGER.warn(
+                                    "[Skin] Cannot prepare classic body for {}, retaining original model", player, failure);
+                        }
+                    }
+                }
                 case 4 -> applyAnimationOverrides(player, renderer, info.getResourcePatch(), preparedPacks);
                 default -> {
                     // Prepare fallible lookups first. Publish texture and model together on the render thread.

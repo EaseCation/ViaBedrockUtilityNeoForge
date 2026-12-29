@@ -31,6 +31,7 @@ public class AnimatedSkinOverlay {
     private final float frameVSize;
 
     private int currentFrame = 0;
+    private boolean dirty;
     private int tickCounter = 0;
     private int nextBlinkIn;  // ticks until next blink (for Blinking expression)
 
@@ -58,7 +59,7 @@ public class AnimatedSkinOverlay {
         if (tickCounter >= LINEAR_TICKS_PER_FRAME) {
             tickCounter = 0;
             currentFrame = (currentFrame + 1) % totalFrames;
-            updateVOffsetOnCuboids();
+            dirty = true;
         }
     }
 
@@ -69,7 +70,7 @@ public class AnimatedSkinOverlay {
             if (nextBlinkIn <= 0) {
                 currentFrame = 1 % totalFrames;
                 tickCounter = 0;
-                updateVOffsetOnCuboids();
+                dirty = true;
             }
         } else {
             // Eyes closed (or mid-blink for multi-frame): hold briefly then return
@@ -87,7 +88,7 @@ public class AnimatedSkinOverlay {
                     currentFrame = nextFrame;
                     tickCounter = 0;
                 }
-                updateVOffsetOnCuboids();
+                dirty = true;
             }
         }
     }
@@ -100,7 +101,12 @@ public class AnimatedSkinOverlay {
         return currentFrame * frameVSize;
     }
 
+    void prepareForDraw() {
+        if (dirty) updateVOffsetOnCuboids();
+    }
+
     public void updateVOffsetOnCuboids() {
+        dirty = false;
         float vOffset = getCurrentVOffset();
         applyVOffsetRecursive(model.root(), vOffset);
     }

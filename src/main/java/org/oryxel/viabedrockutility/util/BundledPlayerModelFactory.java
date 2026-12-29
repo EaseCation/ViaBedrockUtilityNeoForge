@@ -32,11 +32,19 @@ public final class BundledPlayerModelFactory {
                 geometry, true, slim, geometry.getIdentifier());
     }
 
+    // 内置标准骨架为只读模板，避免每次换装都重新打开资源包。
+    private static final class Templates {
+        private static final JsonObject WIDE = readBundledGeometry();
+    }
+
+    static JsonObject template(boolean slim) {
+        final JsonObject root = Templates.WIDE.deepCopy();
+        if (slim) convertToSlim(root);
+        return root;
+    }
+
     static BedrockGeometryModel geometry(boolean slim) {
-        final JsonObject root = readBundledGeometry();
-        if (slim) {
-            convertToSlim(root);
-        }
+        final JsonObject root = template(slim);
         final String identifier = slim ? SLIM_IDENTIFIER : WIDE_IDENTIFIER;
         final List<BedrockGeometryModel> geometries = BedrockGeometryModel.fromJson(root);
         final BedrockGeometryModel geometry = geometries.stream()

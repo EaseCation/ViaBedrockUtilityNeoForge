@@ -23,6 +23,7 @@ public class AnimatedOverlayFeatureRenderer extends RenderLayer<PlayerRenderStat
 
         PlayerModel mainModel = (PlayerModel) renderer.getModel();
         for (AnimatedSkinOverlay overlay : renderer.getOverlays()) {
+            overlay.prepareForDraw();
             overlay.copyBoneTransformsFrom(mainModel);
             RenderType renderType = RenderType.entityTranslucent(overlay.getTextureId(), true);
             VertexConsumer consumer = vertexConsumers.getBuffer(renderType);

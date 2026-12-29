@@ -49,6 +49,23 @@ public class LodConfig {
     }
 
     private Preset preset = Preset.BALANCED;
+    // 与硬件预设独立，切换画质时不得覆盖外观偏好。
+    private PlayerAppearance playerAppearance = PlayerAppearance.AUTO;
+
+    public enum PlayerAppearance {
+        AUTO,
+        FULL,
+        CLASSIC
+    }
+
+    public PlayerAppearance getPlayerAppearance() {
+        return playerAppearance == null ? PlayerAppearance.AUTO : playerAppearance;
+    }
+
+    public void setPlayerAppearance(PlayerAppearance appearance) {
+        playerAppearance = java.util.Objects.requireNonNull(appearance);
+    }
+
     private LodTier tier1 = new LodTier(18.0, 3);
     private LodTier tier2 = new LodTier(36.0, 5);
     private LodTier tier3 = new LodTier(56.0, 8);
