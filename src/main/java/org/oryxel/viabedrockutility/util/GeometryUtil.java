@@ -111,13 +111,14 @@ public final class GeometryUtil {
                 final float sizeX = cube.getSize().getX(), sizeY = cube.getSize().getY(), sizeZ = cube.getSize().getZ();
                 final float inflate = cube.getInflate();
 
-                final UVMap uvMap = cube.getUvMap().clone();
+                final UVMap uvMap = BedrockBoxUv.forModel(cube.getUvMap(), cube.getSize(), cube.isMirror());
 
                 // Negative size inverts vertex positions, swapping which face is on which side.
                 // Swap UV assignments so textures remain on the correct geometric faces.
                 // Y axis is not swapped here because the existing Bedrock UP/DOWN convention swap
                 // in correctUv already compensates for the Y inversion.
-                if (sizeX < 0) {
+                // 盒式展开的第一列在模型负 X 面。交换面时一并抵消 correctUv 的侧面 U 翻转。
+                if (sizeX < 0 || BedrockBoxUv.usesBoxLayout(cube.getUvMap(), cube.getSize())) {
                     swapUv(uvMap, org.cube.converter.util.element.Direction.EAST, org.cube.converter.util.element.Direction.WEST);
                 }
                 if (sizeZ < 0) {
@@ -549,8 +550,7 @@ public final class GeometryUtil {
         }
 
         if (set.contains(Direction.NORTH)) {
-            final Float[] uv = CoincidentFaceUv.northUv(
-                    map, h - z - inflate * 2F, inflate, mirror, uvWidth, uvHeight);
+            final Float[] uv = map.getUvMap().get(org.cube.converter.util.element.Direction.NORTH);
             sides[s++] = new ModelPart.Polygon(new ModelPart.Vertex[]{vertex2, vertex, vertex4, vertex3}, uv[0], uv[1], uv[2], uv[3], uvWidth, uvHeight, mirror, Direction.NORTH);
         }
 
@@ -562,7 +562,7 @@ public final class GeometryUtil {
 
         if (set.contains(Direction.SOUTH)) {
             final Float[] uv = CoincidentFaceUv.southUv(
-                    map, h - z - inflate * 2F, inflate, mirror, uvWidth, uvHeight);
+                    map, h - z - inflate * 2F, inflate, uvWidth, uvHeight);
             sides[s] = new ModelPart.Polygon(new ModelPart.Vertex[]{vertex5, vertex6, vertex7, vertex8}, uv[0], uv[1], uv[2], uv[3], uvWidth, uvHeight, mirror, Direction.SOUTH);
         }
     }

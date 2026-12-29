@@ -1,59 +1,52 @@
 package org.oryxel.viabedrockutility.util;
 
 import org.cube.converter.util.element.Direction;
+import org.cube.converter.util.element.Position3V;
 import org.cube.converter.util.element.UVMap;
 import org.junit.jupiter.api.Test;
-
-import java.util.EnumMap;
-import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 
 class CoincidentFaceUvTest {
     @Test
     void leftWingFacesAlignToOutwardProjection() {
-        Map<Direction, Float[]> faces = wingFaces(false);
+        UVMap faces = wingFaces(false);
 
         assertArrayEquals(new Float[]{0F, 0F, 64F, 64F},
-                CoincidentFaceUv.northUv(UVMap.UVType.BOX, faces, 0F, 0F, false, 64F, 64F));
+                faces.getUvMap().get(Direction.NORTH));
         assertArrayEquals(new Float[]{64F, 0F, 0F, 64F},
-                CoincidentFaceUv.southUv(UVMap.UVType.BOX, faces, 0F, 0F, false, 64F, 64F));
+                CoincidentFaceUv.southUv(faces, 0F, 0F, 64F, 64F));
     }
 
     @Test
     void mirroredRightWingFacesAlignToOutwardProjection() {
-        Map<Direction, Float[]> faces = wingFaces(true);
+        UVMap faces = wingFaces(true);
 
         assertArrayEquals(new Float[]{0F, 0F, 64F, 64F},
-                CoincidentFaceUv.northUv(UVMap.UVType.BOX, faces, 0F, 0F, true, 64F, 64F));
+                faces.getUvMap().get(Direction.NORTH));
         assertArrayEquals(new Float[]{64F, 0F, 0F, 64F},
-                CoincidentFaceUv.southUv(UVMap.UVType.BOX, faces, 0F, 0F, true, 64F, 64F));
+                CoincidentFaceUv.southUv(faces, 0F, 0F, 64F, 64F));
     }
 
     @Test
     void distinctBackTextureIsPreserved() {
-        Map<Direction, Float[]> faces = wingFaces(false);
+        UVMap faces = wingFaces(false);
 
         assertArrayEquals(new Float[]{64F, 0F, 128F, 64F},
-                CoincidentFaceUv.southUv(UVMap.UVType.BOX, faces, 0F, 0F, false, 128F, 64F));
+                CoincidentFaceUv.southUv(faces, 0F, 0F, 128F, 64F));
     }
 
     @Test
     void inflatedPlaneKeepsBothBoxUvFaces() {
-        Map<Direction, Float[]> faces = wingFaces(false);
+        UVMap faces = wingFaces(false);
 
         assertArrayEquals(new Float[]{64F, 0F, 128F, 64F},
-                CoincidentFaceUv.southUv(UVMap.UVType.BOX, faces, 0F, 0.25F, false, 64F, 64F));
+                CoincidentFaceUv.southUv(faces, 0F, 0.25F, 64F, 64F));
     }
 
-    private static Map<Direction, Float[]> wingFaces(boolean mirror) {
-        Map<Direction, Float[]> faces = new EnumMap<>(Direction.class);
-        faces.put(Direction.NORTH, mirror
-                ? new Float[]{64F, 0F, 0F, 64F}
-                : new Float[]{0F, 0F, 64F, 64F});
-        faces.put(Direction.SOUTH, mirror
-                ? new Float[]{128F, 0F, 64F, 64F}
-                : new Float[]{64F, 0F, 128F, 64F});
-        return faces;
+    private static UVMap wingFaces(boolean mirror) {
+        Position3V size = new Position3V(64F, 64F, 0F);
+        UVMap source = UVMap.fromBoxUV(size, new Float[]{0F, 0F}, mirror);
+        return BedrockBoxUv.forModel(source, size, mirror);
     }
 }

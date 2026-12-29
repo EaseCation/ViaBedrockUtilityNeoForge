@@ -11,43 +11,14 @@ final class CoincidentFaceUv {
     private CoincidentFaceUv() {
     }
 
-    static Float[] northUv(UVMap map, float sizeZ, float inflate, boolean mirror,
-                           float textureWidth, float textureHeight) {
-        Float[] north = map.getUvMap().get(Direction.NORTH);
-        if (mirror && hasRepeatedFaces(map.getUvType(), map.getUvMap(), sizeZ, inflate,
-                textureWidth, textureHeight)) {
-            return flipU(north);
-        }
-        return north;
-    }
-
-    static Float[] southUv(UVMap map, float sizeZ, float inflate, boolean mirror,
-                           float textureWidth, float textureHeight) {
-        return southUv(map.getUvType(), map.getUvMap(), sizeZ, inflate, mirror,
-                textureWidth, textureHeight);
-    }
-
-    static Float[] northUv(UVMap.UVType uvType, Map<Direction, Float[]> faces,
-                           float sizeZ, float inflate, boolean mirror,
-                           float textureWidth, float textureHeight) {
-        Float[] north = faces.get(Direction.NORTH);
-        return mirror && hasRepeatedFaces(uvType, faces, sizeZ, inflate, textureWidth, textureHeight)
-                ? flipU(north)
-                : north;
-    }
-
-    static Float[] southUv(UVMap.UVType uvType, Map<Direction, Float[]> faces,
-                           float sizeZ, float inflate, boolean mirror,
-                           float textureWidth, float textureHeight) {
-        Float[] south = faces.get(Direction.SOUTH);
-        if (!hasRepeatedFaces(uvType, faces, sizeZ, inflate, textureWidth, textureHeight)) {
-            return south;
+    static Float[] southUv(UVMap map, float sizeZ, float inflate, float textureWidth, float textureHeight) {
+        Map<Direction, Float[]> faces = map.getUvMap();
+        if (!hasRepeatedFaces(map.getUvType(), faces, sizeZ, inflate, textureWidth, textureHeight)) {
+            return faces.get(Direction.SOUTH);
         }
 
-        Float[] north = faces.get(Direction.NORTH);
-        // NORTH and SOUTH use opposite vertex winding. Select the matching projection
-        // for the cube's mirror state so both faces show the same intended artwork.
-        return mirror ? north : flipU(north);
+        // 盒式 UV 已统一为未镜像坐标，正反两面绕序相反，只需翻转背面的 U。
+        return flipU(faces.get(Direction.NORTH));
     }
 
     private static boolean hasRepeatedFaces(UVMap.UVType uvType, Map<Direction, Float[]> faces,
