@@ -54,12 +54,18 @@ public final class ClassicPlayers {
 
     public static boolean allows(String channel, String item) {
         return !sceneChannel.isEmpty() && (channel == null || channel.equals(sceneChannel))
-                && SCENE.active(PlayerAppearance.AUTO, Minecraft.getInstance().level)
+                && SCENE.current(Minecraft.getInstance().level)
                 && (item.isEmpty() || simpleItems.contains(item));
     }
 
     public static boolean active() {
-        return CAMERA.active(LodConfig.getInstance().getPlayerAppearance(), Minecraft.getInstance().level);
+        return active(LodConfig.getInstance().getPlayerAppearance(), Minecraft.getInstance().level, SCENE, CAMERA);
+    }
+
+    // 用户偏好可以跨服保留，外观接管权只能由当前世界中明确适配的玩法授予。
+    static <L> boolean active(PlayerAppearance mode, L world, Request<L> scene, Request<L> camera) {
+        return scene.current(world) && (mode == PlayerAppearance.CLASSIC
+                || mode == PlayerAppearance.AUTO && camera.current(world));
     }
 
     static final class Request<L> {
@@ -83,9 +89,8 @@ public final class ClassicPlayers {
             level = null;
         }
 
-        boolean active(PlayerAppearance mode, L world) {
-            return world != null && (mode == PlayerAppearance.CLASSIC
-                    || mode == PlayerAppearance.AUTO && level != null && level.get() == world);
+        boolean current(L world) {
+            return world != null && level != null && level.get() == world;
         }
     }
 }

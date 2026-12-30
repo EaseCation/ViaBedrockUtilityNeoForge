@@ -25,6 +25,7 @@ import org.oryxel.viabedrockutility.adapter.McBoneModel;
 import org.oryxel.viabedrockutility.ViaBedrockUtility;
 import org.oryxel.viabedrockutility.mixin.interfaces.IModelPart;
 import org.oryxel.viabedrockutility.mixin.interfaces.ICuboid;
+import org.oryxel.viabedrockutility.renderer.ClassicPlayers;
 import org.oryxel.viabedrockutility.renderer.BedrockPlayerModelMetadata;
 import org.oryxel.viabedrockutility.util.GeometryUtil;
 import team.unnamed.mocha.runtime.Scope;
@@ -544,7 +545,9 @@ final class AttachableRuntimeInstance implements AutoCloseable {
         // materials degrade to the vanilla foil buffer, and Bedrock's second texture slot is not rendered.
         final VertexConsumer consumer = AttachableSurfaces.transform(
                 ItemRenderer.getFoilBuffer(buffers, type, false, glint), uv);
-        if (view == AttachableQueryContext.ViewContext.THIRD_PERSON && !glint) {
+        // 小件批量提交仅用于场景明确登记的手持物。武器及其他玩法复用原有刚性网格。
+        if (view == AttachableQueryContext.ViewContext.THIRD_PERSON && !glint
+                && !(state.smallBatch && ClassicPlayers.allows(null, queryIdentifier) && ClassicPlayers.active())) {
             var rigid = state.rigid();
             if (rigid != null && rigid.render(roots, poses, consumer, type, glint, light,
                     OverlayTexture.NO_OVERLAY, pass.colorArgb(), uv)) return;
@@ -659,6 +662,7 @@ final class AttachableRuntimeInstance implements AutoCloseable {
         private BedrockPlayerModelMetadata inheritedFrom;
         private HostBoneInheritance inheritance;
         private org.oryxel.viabedrockutility.renderer.RigidMeshRenderer rigid;
+        private final boolean smallBatch;
         private boolean rigidUnavailable;
         org.oryxel.viabedrockutility.renderer.RigidMeshRenderer rigid() {
             if (rigid == null && !rigidUnavailable) {
@@ -673,7 +677,7 @@ final class AttachableRuntimeInstance implements AutoCloseable {
         void close() { if (rigid != null) rigid.close(); if (inheritance != null) inheritance.release(); }
         ModelState(Model model, McBoneModel bones, Map<AttachableWorldPoses.Target, AttachableWorldPoses.Local> anchors) {
             this.model = model; this.bones = bones; this.anchors = anchors;
-            rigidUnavailable = prefersBatch(model);
+            smallBatch = prefersBatch(model);
             materialSelectors = new AttachablePartSelectors(model, false);
             visibilitySelectors = new AttachablePartSelectors(model, true);
             materialFlags = new FlagSnapshots(model.allParts().size(), false);

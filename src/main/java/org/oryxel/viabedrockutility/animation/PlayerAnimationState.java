@@ -126,7 +126,7 @@ public record PlayerAnimationState(
                 .cachedPlayerRenderer(player.getUUID());
         boolean slim = player.getSkin().model() == PlayerSkin.Model.SLIM;
         if (renderer instanceof CustomPlayerRenderer customRenderer) {
-            if (customRenderer.isClassic()) slim = customRenderer.slim();
+            if (customRenderer.usesClassicModel(player.getUUID())) slim = customRenderer.slim();
             final BedrockEntityMotion motion = customRenderer.motionState(player);
             walkPosition = motion.modifiedDistanceMoved(partialTick);
             walkSpeed = motion.modifiedMoveSpeed(partialTick, player.isBaby());

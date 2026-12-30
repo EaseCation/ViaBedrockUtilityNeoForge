@@ -671,7 +671,6 @@ public class PayloadHandler {
                     if (mergedSkin != null) {
                         try {
                             classicLayout = ClassicSkinProjection.project(mergedSkin, requiredGeometry);
-                            if (classicLayout != null) slim = ClassicSkinProjection.slim(classicLayout);
                         } catch (RuntimeException failure) {
                             ViaBedrockUtilityNeoForge.LOGGER.warn(
                                     "[Skin] Cannot project classic body for {}, retaining original model", player, failure);
@@ -680,7 +679,8 @@ public class PayloadHandler {
                             mergedSkin = null;
                         }
                     }
-                    bundledSkin = bundled;
+                    // 带自定义几何的同名前缀不能证明是普通玩家，保持完整模型和控制器。
+                    bundledSkin = bundled && geometry == null;
                     try { if (geometry != null) model = (PlayerModel) GeometryUtil.buildModel(geometry, true, slim); }
                     catch (RuntimeException failure) { if (!bundled) throw failure; }
                     if (model == null) {
@@ -692,7 +692,7 @@ public class PayloadHandler {
                     renderer = new CustomPlayerRenderer(EntityRendererContextUtil.build(Minecraft.getInstance()), model, slim, identifier);
                     if (bundledSkin) {
                         renderer.setClassicModel(model);
-                        if (geometry == null) classicLayout = ClassicSkinProjection.bundled(slim);
+                        classicLayout = ClassicSkinProjection.bundled(slim);
                     } else if (classicLayout != null) {
                         try {
                             renderer.setClassicModel(ClassicSkinProjection.build(classicLayout));

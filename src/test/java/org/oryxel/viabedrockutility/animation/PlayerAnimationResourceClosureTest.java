@@ -709,8 +709,37 @@ class PlayerAnimationResourceClosureTest {
     void playerProgramPreservesOriginalHostAcrossSpecialPosesAndViews() throws Exception {
         Path directory = Path.of(System.getProperty("vbu.workspaceRoot"),
                 "ec-deploy-assets", "resource-packs", "CodeFunCore");
-        PackManager packs = new PackManager(List.of(content(directory.resolve("ec_hub.zip")),
-                content(directory.resolve("ec_dj_res.zip"))));
+        assertPoseParity(new PackManager(List.of(content(directory.resolve("ec_hub.zip")),
+                content(directory.resolve("ec_dj_res.zip")))), true);
+    }
+
+    @Test
+    @Tag("workspace-resources")
+    void ordinaryLobbyMatchesTheUnmodifiedPlayerHost() throws Exception {
+        assertNonClubPoseParity("ec_hub.zip");
+    }
+
+    @Test
+    @Tag("workspace-resources")
+    void defenseMatchesTheUnmodifiedPlayerHost() throws Exception {
+        assertNonClubPoseParity("ec_hub.zip", "rl_defense.zip", "rl_defense_ec_entity.zip");
+    }
+
+    @Test
+    @Tag("workspace-resources")
+    void weaponsMatchTheUnmodifiedPlayerHost() throws Exception {
+        assertNonClubPoseParity("ec_hub.zip", "ec_gun_res.zip", "ec_weapon_res.zip");
+    }
+
+    private static void assertNonClubPoseParity(String... files) throws Exception {
+        Path directory = Path.of(System.getProperty("vbu.workspaceRoot"),
+                "ec-deploy-assets", "resource-packs", "CodeFunCore");
+        List<Content> stack = new ArrayList<>();
+        for (String file : files) stack.add(content(directory.resolve(file)));
+        assertPoseParity(new PackManager(stack), false);
+    }
+
+    private static void assertPoseParity(PackManager packs, boolean toggleClassic) throws Exception {
         for (HumanoidArm arm : HumanoidArm.values()) {
             for (boolean slim : new boolean[]{false, true}) {
                 for (PlayerAnimationState.View view : PlayerAnimationState.View.values()) {
@@ -742,7 +771,7 @@ class PlayerAnimationResourceClosureTest {
                                     ignored -> input.bindVariables(state));
                             original.sample(expected, state.partialTick(), input.scope, MoLangEvaluationContext.EMPTY);
                             if (view == PlayerAnimationState.View.THIRD_PERSON) {
-                                player.sampleThirdPerson(actual, state, repeat % 2 == 1, false);
+                                player.sampleThirdPerson(actual, state, toggleClassic && repeat % 2 == 1, false);
                             } else {
                                 player.sampleFirstPerson(actual, state);
                             }

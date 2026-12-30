@@ -14,6 +14,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import org.joml.Matrix4f;
 import net.easecation.bedrockmotion.pack.PackManager;
 import org.oryxel.viabedrockutility.animation.PlayerAnimationOwner;
+import org.oryxel.viabedrockutility.animation.PlayerPoseLayers;
 import org.oryxel.viabedrockutility.animation.PlayerAnimationRuntime;
 import org.oryxel.viabedrockutility.animation.PlayerAnimationRuntimeSlot;
 import org.oryxel.viabedrockutility.animation.PlayerAnimationState;
@@ -34,7 +35,7 @@ import java.lang.ref.WeakReference;
 public class CustomPlayerRenderer extends PlayerRenderer {
     private final ResourceLocation texture;
     private final PlayerModel completeModel;
-    private final boolean slim;
+    private boolean classicSlim;
     private PlayerModel directClassic;
     private Runnable requestBatch;
     private PlayerModel classicModel;
@@ -72,7 +73,7 @@ public class CustomPlayerRenderer extends PlayerRenderer {
         this.texture = texture;
         this.classicTexture = texture;
         this.completeModel = this.model;
-        this.slim = slim;
+        this.classicSlim = slim;
         this.layers.removeIf(layer -> layer instanceof PlayerItemInHandLayer<?, ?>);
         this.addLayer(new BedrockPlayerPoseCaptureLayer(this));
         this.addLayer(new BedrockPlayerItemInHandLayer(this));
@@ -83,6 +84,8 @@ public class CustomPlayerRenderer extends PlayerRenderer {
     public void setClassicModel(PlayerModel standard) {
         this.classicModel = standard;
         this.directClassic = standard;
+        BedrockPlayerModelMetadata metadata = BedrockPlayerModelMetadata.get(standard);
+        if (metadata != null) classicSlim = metadata.slim();
     }
 
     public void installClassicAtlas(PlayerModel model, ResourceLocation location, boolean binary) {
@@ -104,7 +107,11 @@ public class CustomPlayerRenderer extends PlayerRenderer {
     }
 
     public boolean slim() {
-        return slim;
+        return classicSlim;
+    }
+
+    public boolean usesClassicModel(UUID player) {
+        return classicModel != null && ClassicPlayers.active() && !PlayerPoseLayers.hasActive(player);
     }
 
     public boolean isClassic() {
@@ -118,8 +125,8 @@ public class CustomPlayerRenderer extends PlayerRenderer {
         return state;
     }
 
-    private void selectAppearance() {
-        classic = classicModel != null && ClassicPlayers.active();
+    private void selectAppearance(UUID player) {
+        classic = usesClassicModel(player);
         this.model = classic ? classicModel : completeModel;
     }
 
@@ -128,7 +135,7 @@ public class CustomPlayerRenderer extends PlayerRenderer {
         var attributionProfiler = net.minecraft.util.profiling.Profiler.get();
         attributionProfiler.push("ec:viabedrockutility/player/extract");
         try {
-        selectAppearance();
+        selectAppearance(player.getUUID());
         if (classic && classicModel == directClassic && requestBatch != null
                 && player != Minecraft.getInstance().player && ClassicPlayers.allows(null, "")) {
             requestBatch.run();
@@ -316,11 +323,11 @@ public class CustomPlayerRenderer extends PlayerRenderer {
 
     public boolean sampleFirstPerson(PlayerAnimationState state) {
         // 第一人称没有必经第三人称的提取阶段。
-        selectAppearance();
-        org.oryxel.viabedrockutility.animation.PlayerPoseLayers.begin(this.model);
+        selectAppearance(state.playerUuid());
+        PlayerPoseLayers.begin(this.model);
         final PlayerAnimationRuntime runtime = playerAnimationRuntime(state);
         if (runtime != null) runtime.sampleFirstPerson(this.model, state, classic);
-        boolean layer = org.oryxel.viabedrockutility.animation.PlayerPoseLayers.sample(this.model, state);
+        boolean layer = PlayerPoseLayers.sample(this.model, state);
         return runtime != null || layer;
     }
 
