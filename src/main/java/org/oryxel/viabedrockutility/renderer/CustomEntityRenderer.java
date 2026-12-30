@@ -294,7 +294,7 @@ public class CustomEntityRenderer<T extends Entity> extends EntityRenderer<T, Cu
                         }
                         if (renderType != null) {
                             boolean flatLight = (model.controller() != null && model.controller().ignoreLighting())
-                                    || skinningColor.getDefines().contains("USE_EMISSIVE");
+                                    || skinningColor.getDefines().contains("USE_EMISSIVE") && (overlay != null || !skinningColor.alphaIsLighting());
 
                             int effectiveLight = light;
                             if (flatLight) {
@@ -503,7 +503,7 @@ public class CustomEntityRenderer<T extends Entity> extends EntityRenderer<T, Cu
                     continue;
                 }
                 boolean flatLight = (model.controller() != null && model.controller().ignoreLighting())
-                        || info.getDefines().contains("USE_EMISSIVE");
+                        || info.getDefines().contains("USE_EMISSIVE") && (model.overlay() != null || !info.alphaIsLighting());
                 int effectiveLight = flatLight ? LightTexture.FULL_BRIGHT
                         : (model.controller() != null && model.controller().lightColorMultiplier() != 1.0F
                         ? scaleLight(light, model.controller().lightColorMultiplier()) : light);

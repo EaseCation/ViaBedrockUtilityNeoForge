@@ -61,7 +61,7 @@ public abstract class AttachableMaterials extends RenderType {
         return name.equals("entity_emissive_alpha") || name.equals("entity_emissive");
     }
 
-    static RenderType emissiveAlpha(ResourceLocation texture, boolean translucent) {
+    public static RenderType emissiveAlpha(ResourceLocation texture, boolean translucent) {
         return TYPES.computeIfAbsent(new Key(texture, translucent), key -> create(
                 "vbu_entity_emissive_alpha", 1536, true, translucent,
                 translucent ? EMISSIVE_ALPHA_TRANSLUCENT : EMISSIVE_ALPHA,

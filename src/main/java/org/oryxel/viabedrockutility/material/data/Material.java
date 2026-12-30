@@ -14,6 +14,7 @@ import net.neoforged.neoforge.client.stencil.StencilFunction;
 import net.neoforged.neoforge.client.stencil.StencilOperation;
 import net.neoforged.neoforge.client.stencil.StencilPerFaceTest;
 import net.neoforged.neoforge.client.stencil.StencilTest;
+import org.oryxel.viabedrockutility.attachable.AttachableMaterials;
 import org.oryxel.viabedrockutility.material.NoDepthEntityMaterials;
 
 import java.util.*;
@@ -361,6 +362,17 @@ public record Material(String identifier, String baseIdentifier, MaterialInfo in
             return Optional.of(new StencilTest(front.toPerFaceTest(), back.toPerFaceTest(), readMask, writeMask, ref));
         }
 
+        /**
+         * 贴图透明度表示受环境光影响的比例，不是不透明度（{@code entity_emissive} 及其派生材质）。
+         * skinning_color 变体自带 Blending，直接按透明度混合会把整个模型画成半透明。
+         * 带 ALPHA_TEST 的 entity_emissive_alpha 仍走原来的全亮混合路径。
+         */
+        public boolean alphaIsLighting() {
+            return this.defines.contains("USE_EMISSIVE") && !this.defines.contains("USE_ONLY_EMISSIVE")
+                    && !this.defines.contains("ALPHA_TEST") && !this.ignoresDepth()
+                    && !NoDepthEntityMaterials.requiresCustomDepthTestedPipeline(this);
+        }
+
         public Function<ResourceLocation, RenderType> build() {
             return Objects.requireNonNullElseGet(this.function, () -> this.function = Util.memoize(texture -> {
                 final boolean noCull = this.states.contains("DisableCulling");
@@ -377,6 +389,9 @@ public record Material(String identifier, String baseIdentifier, MaterialInfo in
                 }
                 if (NoDepthEntityMaterials.requiresCustomDepthTestedPipeline(this)) {
                     return NoDepthEntityMaterials.getCustom(texture, this);
+                }
+                if (this.alphaIsLighting()) {
+                    return AttachableMaterials.emissiveAlpha(texture, false);
                 }
                 if (this.states.contains("Blending")) {
                     return noCull ? RenderType.entityTranslucent(texture)
