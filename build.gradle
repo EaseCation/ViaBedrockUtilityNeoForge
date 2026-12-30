@@ -65,7 +65,7 @@ neoForge {
     }
 }
 
-def bedrockMotionVersion = '1.2.2'
+def bedrockMotionVersion = '1.2.3'
 def bedrockMotionCoordinate = "net.easecation:bedrock-motion:${bedrockMotionVersion}"
 
 dependencies {
